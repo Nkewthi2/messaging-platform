@@ -63,10 +63,9 @@ export default function ChatLayout({ children }: Props) {
             {selectedConversation ? (
               <ChatPanel
                 owner_id={currentUserId ?? undefined}
-                title={selectedConversation.name}
-                conversationId={String(selectedConversation.id)}
-                members={selectedConversation.members}
+                conversation={selectedConversation}
                 onConversationRenamed={setSelectedConversation}
+                onDraftPromoted={setSelectedConversation}
               />
             ) : (
               <div className="flex-1 flex items-center justify-center text-muted-text">

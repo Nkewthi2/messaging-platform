@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Search, X, Check } from "lucide-react";
 import { t } from "../../../i18n";
-import { createConversation, searchUsers } from "../services/conversation.service";
+import { searchUsers } from "../services/conversation.service";
 import type { UserSearchResult } from "../api";
 import type { Conversation } from "../types/Conversation";
 import UserAvatar from "../../../components/UserAvatar";
@@ -9,6 +9,7 @@ import UserAvatar from "../../../components/UserAvatar";
 type Props = {
   isOpen: boolean;
   currentUserId?: number | null;
+  existingConversations?: Conversation[];
   onClose: () => void;
   onCreated: (conversation: Conversation) => void;
 };
@@ -16,6 +17,7 @@ type Props = {
 export default function NewConversationModal({
   isOpen,
   currentUserId,
+  existingConversations = [],
   onClose,
   onCreated,
 }: Props) {
@@ -24,7 +26,6 @@ export default function NewConversationModal({
   const [selectedUsers, setSelectedUsers] = useState<UserSearchResult[]>([]);
   const [groupName, setGroupName] = useState("");
   const [loading, setLoading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function NewConversationModal({
   const isGroup = selectedUsers.length > 1;
 
   const toggleUser = (user: UserSearchResult) => {
+    setError(null);
     setSelectedUsers((prev) =>
       prev.some((u) => u.id === user.id)
         ? prev.filter((u) => u.id !== user.id)
@@ -73,27 +75,56 @@ export default function NewConversationModal({
     onClose();
   };
 
-  const handleCreate = async () => {
-    if (selectedUsers.length === 0 || submitting) return;
-    setSubmitting(true);
+  const handleCreate = () => {
+    if (selectedUsers.length === 0) return;
     setError(null);
-    try {
-      const conversation = await createConversation(
-        {
-          type: isGroup ? "GROUP" : "PRIVATE",
-          name: isGroup ? groupName.trim() || undefined : undefined,
-          memberIds: selectedUsers.map((u) => u.id),
-        },
-        currentUserId
+
+    if (!isGroup) {
+      const targetUser = selectedUsers[0];
+      const alreadyExists = existingConversations.some(
+        (c) =>
+          !c.isDraft &&
+          c.type === "PRIVATE" &&
+          c.members.some((m) => Number(m.userId) === Number(targetUser.id))
       );
-      onCreated(conversation);
-      resetAndClose();
-    } catch (err: any) {
-      const msg = err?.response?.data?.message;
-      setError(typeof msg === "string" && msg.trim() ? msg : t("common.error"));
-    } finally {
-      setSubmitting(false);
+      if (alreadyExists) {
+        setError("Đoạn chat này đã tồn tại.");
+        return;
+      }
     }
+
+    const customName = isGroup ? groupName.trim() || undefined : undefined;
+    const displayName = isGroup
+      ? customName ||
+        selectedUsers.map((u) => u.displayName || u.username).join(", ")
+      : selectedUsers[0].displayName || selectedUsers[0].username;
+
+    const now = new Date().toISOString();
+    const draftConversation: Conversation = {
+      id: -Date.now(),
+      type: isGroup ? "GROUP" : "PRIVATE",
+      name: displayName,
+      avatar: isGroup ? null : selectedUsers[0].avatar,
+      lastMessageId: null,
+      lastMessageText: null,
+      lastMessageAt: null,
+      createdAt: now,
+      ownerId: currentUserId ?? 0,
+      members: selectedUsers.map((u) => ({
+        userId: u.id,
+        username: u.username,
+        displayName: u.displayName ?? u.username,
+        avatar: u.avatar,
+        role: "MEMBER",
+        joinedAt: now,
+      })),
+      isDraft: true,
+      draftMemberIds: selectedUsers.map((u) => u.id),
+      draftCustomName: customName,
+    };
+
+    onCreated(draftConversation);
+    resetAndClose();
   };
 
   return (
@@ -102,7 +133,7 @@ export default function NewConversationModal({
       onClick={resetAndClose}
     >
       <div
-        className="w-full max-w-md rounded-xl border border-border bg-surface p-4 shadow-lg"
+        className="w-full max-w-md h-[480px] flex flex-col rounded-xl border border-border bg-surface p-4 shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-3">
@@ -160,13 +191,13 @@ export default function NewConversationModal({
           />
         )}
 
-        <div className="max-h-60 overflow-auto border border-border rounded-md divide-y divide-border">
+        <div className="flex-1 min-h-0 overflow-auto border border-border rounded-md divide-y divide-border">
           {loading ? (
-            <div className="p-4 text-center text-sm text-muted-text">
+            <div className="h-full flex items-center justify-center p-4 text-center text-sm text-muted-text">
               {t("common.loading")}
             </div>
           ) : users.length === 0 ? (
-            <div className="p-4 text-center text-sm text-muted-text">
+            <div className="h-full flex items-center justify-center p-4 text-center text-sm text-muted-text">
               {t("chat.empty")}
             </div>
           ) : (
@@ -220,11 +251,11 @@ export default function NewConversationModal({
           </button>
           <button
             type="button"
-            disabled={selectedUsers.length === 0 || submitting}
+            disabled={selectedUsers.length === 0}
             onClick={handleCreate}
             className="px-3 py-1.5 rounded-md bg-blue-500 text-white text-sm font-medium disabled:opacity-50"
           >
-            {submitting ? t("common.loading") : t("chat.newConversation")}
+            {t("chat.newConversation")}
           </button>
         </div>
       </div>
