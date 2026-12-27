@@ -1,0 +1,225 @@
+import { useEffect, useState } from "react";
+import { Search, X, Check } from "lucide-react";
+import { t } from "../../../i18n";
+import { createConversation, searchUsers } from "../services/conversation.service";
+import type { UserSearchResult } from "../api";
+import type { Conversation } from "../types/Conversation";
+
+type Props = {
+  isOpen: boolean;
+  currentUserId?: number | null;
+  onClose: () => void;
+  onCreated: (conversation: Conversation) => void;
+};
+
+export default function NewConversationModal({
+  isOpen,
+  currentUserId,
+  onClose,
+  onCreated,
+}: Props) {
+  const [query, setQuery] = useState("");
+  const [users, setUsers] = useState<UserSearchResult[]>([]);
+  const [selectedUsers, setSelectedUsers] = useState<UserSearchResult[]>([]);
+  const [groupName, setGroupName] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+
+    const timer = setTimeout(() => {
+      searchUsers(query)
+        .then((res) => {
+          if (!cancelled) setUsers(res);
+        })
+        .catch(() => {
+          if (!cancelled) setError(t("common.error"));
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, query]);
+
+  if (!isOpen) return null;
+
+  const isGroup = selectedUsers.length > 1;
+
+  const toggleUser = (user: UserSearchResult) => {
+    setSelectedUsers((prev) =>
+      prev.some((u) => u.id === user.id)
+        ? prev.filter((u) => u.id !== user.id)
+        : [...prev, user]
+    );
+  };
+
+  const resetAndClose = () => {
+    setQuery("");
+    setSelectedUsers([]);
+    setGroupName("");
+    setError(null);
+    onClose();
+  };
+
+  const handleCreate = async () => {
+    if (selectedUsers.length === 0 || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const conversation = await createConversation(
+        {
+          type: isGroup ? "GROUP" : "PRIVATE",
+          name: isGroup
+            ? groupName.trim() || selectedUsers.map((u) => u.username).join(", ")
+            : selectedUsers[0].username,
+          memberIds: selectedUsers.map((u) => u.id),
+        },
+        currentUserId
+      );
+      onCreated(conversation);
+      resetAndClose();
+    } catch {
+      setError(t("common.error"));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={resetAndClose}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-border bg-surface p-4 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-base font-semibold text-text">
+            {t("chat.newConversation")}
+          </h3>
+          <button
+            type="button"
+            onClick={resetAndClose}
+            aria-label={t("common.close")}
+            className="p-1 rounded-md text-muted-text hover:bg-background"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="relative mb-3">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-text" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("common.search")}
+            className="w-full pl-9 pr-3 py-2 rounded-md bg-background border border-border text-text placeholder:text-muted-text text-sm outline-none"
+          />
+        </div>
+
+        {selectedUsers.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {selectedUsers.map((u) => (
+              <span
+                key={u.id}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-blue-500/15 text-text border border-border"
+              >
+                {u.username}
+                <button
+                  type="button"
+                  onClick={() => toggleUser(u)}
+                  className="hover:text-red-500"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {isGroup && (
+          <input
+            type="text"
+            value={groupName}
+            onChange={(e) => setGroupName(e.target.value)}
+            placeholder={t("chat.title")}
+            className="w-full px-3 py-2 mb-3 rounded-md bg-background border border-border text-text placeholder:text-muted-text text-sm outline-none"
+          />
+        )}
+
+        <div className="max-h-60 overflow-auto border border-border rounded-md divide-y divide-border">
+          {loading ? (
+            <div className="p-4 text-center text-sm text-muted-text">
+              {t("common.loading")}
+            </div>
+          ) : users.length === 0 ? (
+            <div className="p-4 text-center text-sm text-muted-text">
+              {t("chat.empty")}
+            </div>
+          ) : (
+            users.map((u) => {
+              const selected = selectedUsers.some((s) => s.id === u.id);
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => toggleUser(u)}
+                  className={`w-full flex items-center justify-between p-2.5 text-left transition-colors ${
+                    selected ? "bg-background-click" : "hover:bg-background"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src={u.avatar || `https://i.pravatar.cc/40?u=${u.id}`}
+                      alt={u.username}
+                      className="w-8 h-8 rounded-full object-cover flex-none"
+                    />
+                    <span className="text-sm font-medium text-text truncate">
+                      {u.username}
+                    </span>
+                  </div>
+                  {selected && <Check className="w-4 h-4 text-blue-500 flex-none" />}
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {error && (
+          <div className="mt-2 text-xs text-red-500">{error}</div>
+        )}
+
+        <div className="flex justify-end gap-2 mt-4">
+          <button
+            type="button"
+            onClick={resetAndClose}
+            className="px-3 py-1.5 rounded-md border border-border text-sm text-text hover:bg-background"
+          >
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            disabled={selectedUsers.length === 0 || submitting}
+            onClick={handleCreate}
+            className="px-3 py-1.5 rounded-md bg-blue-500 text-white text-sm font-medium disabled:opacity-50"
+          >
+            {submitting ? t("common.loading") : t("chat.newConversation")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

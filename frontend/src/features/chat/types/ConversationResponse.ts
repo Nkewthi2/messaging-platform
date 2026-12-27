@@ -7,8 +7,10 @@ export type ConversationType =
 export interface ConversationReponse {
   id: number;
   type: ConversationType;
-  name: string;
-  lastMessageId: number | null;
+  name: string | null;
+  lastMessageId: string | null;
+  lastMessageText?: string | null;
+  lastMessageAt?: string | null;
   createdAt: string;
   members: MemberReponse[];
 }

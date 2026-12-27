@@ -6,6 +6,9 @@ import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.conversation.ConversationMemberDto;
 import com.backend.messaging.model.Conversation;
 import com.backend.messaging.model.ConversationMember;
+import com.backend.messaging.model.Message;
+import com.backend.messaging.model.MessageBlock;
+import com.backend.messaging.model.MessageBlockType;
 import com.backend.messaging.model.User;
 
 public final class ConversationMapper {
@@ -13,6 +16,10 @@ public final class ConversationMapper {
     }
 
     public static ConversationDto toDto(Conversation conversation) {
+        return toDto(conversation, null);
+    }
+
+    public static ConversationDto toDto(Conversation conversation, Message lastMessage) {
         List<ConversationMemberDto> members = conversation.getMembers()
                 .stream()
                 .map(ConversationMapper::toMemberDto)
@@ -23,9 +30,22 @@ public final class ConversationMapper {
                 .type(conversation.getType())
                 .name(conversation.getName())
                 .lastMessageId(conversation.getLastMessageId())
+                .lastMessageText(extractPreviewText(lastMessage))
+                .lastMessageAt(lastMessage != null ? lastMessage.getCreatedAt() : null)
                 .createdAt(conversation.getCreatedAt())
                 .members(members)
                 .build();
+    }
+
+    private static String extractPreviewText(Message message) {
+        if (message == null || message.getBlocks() == null) {
+            return null;
+        }
+        return message.getBlocks().stream()
+                .filter(b -> b.getType() == MessageBlockType.TEXT && b.getText() != null)
+                .map(MessageBlock::getText)
+                .findFirst()
+                .orElse(null);
     }
 
     private static ConversationMemberDto toMemberDto(ConversationMember member) {

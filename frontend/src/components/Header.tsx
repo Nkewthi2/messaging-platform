@@ -3,6 +3,7 @@ import { applyTheme, defaultTheme, type ThemeName } from "../theme"
 import { getLocale, setLocale, onLocaleChange, t, type Locale } from "../i18n"
 import { logout } from "../features/auth/api"
 import { useAuthStore } from "../features/auth/auth.store"
+import websocketService from "../features/chat/services/websocket.service"
 import { useNavigate } from "react-router-dom"
 
 export default function Header() {
@@ -46,6 +47,7 @@ export default function Header() {
     } catch (error) {
       console.log(error)
     } finally {
+      websocketService.disconnect()
       setToken(null)
       navigate('/login')
     }

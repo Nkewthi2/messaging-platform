@@ -20,9 +20,8 @@ public class ConversationController {
     ConversationService conversationService;    
 
     @PostMapping("/create")
-    public Boolean create(@RequestBody CreateConversationRequest request){
-        conversationService.create(request);
-        return true;
+    public ConversationDto create(@RequestBody CreateConversationRequest request){
+        return conversationService.create(request);
     }
     @GetMapping
     public List<ConversationDto> getAll() {
