@@ -1,7 +1,14 @@
 package com.backend.messaging.service;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -9,12 +16,20 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.message.MessageDto;
+import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
+import com.backend.messaging.dto.message.TypingEvent;
 import com.backend.messaging.mapper.ConversationMapper;
 import com.backend.messaging.model.Message;
+import com.backend.messaging.model.MessageReceipt;
+import com.backend.messaging.model.MessageReceiptId;
+import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
+import com.backend.messaging.repository.MessageReceiptRepository;
 import com.backend.messaging.repository.MessageRepository;
+import com.backend.messaging.repository.UserRepository;
 
 import jakarta.transaction.Transactional;
 
@@ -28,6 +43,12 @@ public class MessageService {
 
     @Autowired
     ConversationMemberRepository conversationMemberRepository;
+
+    @Autowired
+    MessageReceiptRepository messageReceiptRepository;
+
+    @Autowired
+    UserRepository userRepository;
 
     @Autowired
     SimpMessagingTemplate messagingTemplate;
@@ -65,7 +86,7 @@ public class MessageService {
 
         messagingTemplate.convertAndSend(
             "/topic/conversations/" + saved.getConversationId(),
-            saved
+            MessageDto.from(saved, Collections.emptyList())
         );
 
         if (updatedConversation != null) {
@@ -82,13 +103,154 @@ public class MessageService {
         return saved;
     }
 
-    public List<Message> getByConversation(Long conversationId, Long userId) {
+    public List<MessageDto> getByConversation(Long conversationId, Long userId) {
         if (conversationId == null || userId == null) {
             throw new IllegalArgumentException("conversationId and userId are required");
         }
         if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
             throw new AccessDeniedException("User is not a member of this conversation");
         }
-        return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+        List<Message> messages = messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+        if (messages.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> messageIds = messages.stream()
+                .map(Message::getId)
+                .filter(Objects::nonNull)
+                .toList();
+
+        Map<String, List<Long>> seenMap = messageIds.isEmpty()
+                ? Collections.emptyMap()
+                : messageReceiptRepository.findById_MessageIdIn(messageIds).stream()
+                        .filter(r -> r.getReadAt() != null && r.getId() != null)
+                        .collect(Collectors.groupingBy(
+                                r -> r.getId().getMessageId(),
+                                Collectors.mapping(r -> r.getId().getUserId(), Collectors.toList())
+                        ));
+
+        return messages.stream()
+                .map(m -> {
+                    List<Long> readers = seenMap.getOrDefault(m.getId(), Collections.emptyList()).stream()
+                            .filter(readerId -> !Objects.equals(readerId, m.getSenderId()))
+                            .distinct()
+                            .toList();
+                    return MessageDto.from(m, readers);
+                })
+                .toList();
+    }
+
+    @Transactional
+    public MessageReadEvent markConversationAsRead(Long conversationId, Long userId) {
+        if (conversationId == null || userId == null) {
+            throw new IllegalArgumentException("conversationId and userId are required");
+        }
+        if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        List<Message> incomingMessages = messageRepository
+                .findByConversationIdOrderByCreatedAtAsc(conversationId)
+                .stream()
+                .filter(m -> m.getId() != null && !Objects.equals(m.getSenderId(), userId))
+                .toList();
+
+        if (incomingMessages.isEmpty()) {
+            return null;
+        }
+
+        List<String> incomingIds = incomingMessages.stream()
+                .map(Message::getId)
+                .toList();
+
+        Map<String, MessageReceipt> existingByMsgId = messageReceiptRepository
+                .findById_MessageIdInAndId_UserId(incomingIds, userId)
+                .stream()
+                .collect(Collectors.toMap(r -> r.getId().getMessageId(), Function.identity()));
+
+        User managedUser = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
+
+        LocalDateTime now = LocalDateTime.now();
+        List<MessageReceipt> toSave = new ArrayList<>();
+        List<String> newlyReadIds = new ArrayList<>();
+
+        for (String msgId : incomingIds) {
+            MessageReceipt receipt = existingByMsgId.get(msgId);
+            if (receipt == null) {
+                receipt = MessageReceipt.builder()
+                        .id(new MessageReceiptId(msgId, userId))
+                        .user(managedUser)
+                        .deliveredAt(now)
+                        .readAt(now)
+                        .build();
+                toSave.add(receipt);
+                newlyReadIds.add(msgId);
+            } else if (receipt.getReadAt() == null) {
+                if (receipt.getDeliveredAt() == null) {
+                    receipt.setDeliveredAt(now);
+                }
+                receipt.setReadAt(now);
+                toSave.add(receipt);
+                newlyReadIds.add(msgId);
+            }
+        }
+
+        if (toSave.isEmpty()) {
+            return null;
+        }
+
+        messageReceiptRepository.saveAll(toSave);
+
+        MessageReadEvent event = MessageReadEvent.builder()
+                .conversationId(conversationId)
+                .userId(userId)
+                .messageIds(newlyReadIds)
+                .readAt(now)
+                .build();
+
+        messagingTemplate.convertAndSend(
+                "/topic/conversations/" + conversationId + "/receipts",
+                event
+        );
+        return event;
+    }
+
+    public void broadcastTyping(Long conversationId, Long userId, boolean typing) {
+        if (conversationId == null || userId == null) {
+            return;
+        }
+        if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        String displayName = userRepository.findById(userId)
+                .map(u -> (u.getDisplayName() != null && !u.getDisplayName().isBlank())
+                        ? u.getDisplayName().trim()
+                        : u.getUsername())
+                .orElse("");
+
+        TypingEvent event = TypingEvent.builder()
+                .conversationId(conversationId)
+                .userId(userId)
+                .displayName(displayName)
+                .typing(typing)
+                .build();
+
+        messagingTemplate.convertAndSend(
+                "/topic/conversations/" + conversationId + "/typing",
+                event
+        );
+
+        List<Long> memberUserIds =
+                conversationMemberRepository.findUserIdsByConversationId(conversationId);
+        for (Long memberUserId : memberUserIds) {
+            if (!Objects.equals(memberUserId, userId)) {
+                messagingTemplate.convertAndSend(
+                        "/topic/users/" + memberUserId + "/typing",
+                        event
+                );
+            }
+        }
     }
 }
