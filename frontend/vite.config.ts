@@ -6,4 +6,9 @@ export default defineConfig({
   define: {
     global: "globalThis",
   },
+  server: {
+    watch: {
+      usePolling: true,
+    },
+  },
 });

@@ -7,15 +7,15 @@ type Props = {
 
 export default function AuthLayout({ children }: Props) {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background text-text">
       <header className="sticky top-0 z-20 bg-background">
         <div className="max-w mx-auto w-full">
           <Header />
         </div>
       </header>
 
-      <div className="flex items-center justify-center py-12 ">
-        <div className="w-full max-w-md p-8 rounded-2xl bg-background ">
+      <div className="flex items-center justify-center py-12 px-4">
+        <div className="w-full max-w-md p-8 rounded-2xl bg-surface border border-border shadow-sm">
           {children}
         </div>
       </div>
