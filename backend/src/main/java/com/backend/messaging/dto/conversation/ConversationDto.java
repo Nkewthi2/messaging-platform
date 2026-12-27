@@ -1,5 +1,6 @@
 package com.backend.messaging.dto.conversation;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -17,6 +18,8 @@ public class ConversationDto {
     private String type;
     private String name;
     private String lastMessageId;
+    private String lastMessageText;
+    private Instant lastMessageAt;
     private LocalDateTime createdAt;
     private List<ConversationMemberDto> members;
 }
