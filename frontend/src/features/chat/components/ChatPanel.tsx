@@ -2,19 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { sendMessage, sendTypingStatus } from "../services/chat.service";
-import { renameConversation } from "../services/conversation.service";
+import {
+  createConversation,
+  renameConversation,
+} from "../services/conversation.service";
 import { Check, Pencil, RotateCcw, Send, X } from "lucide-react";
-import type { MemberReponse } from "../types/MemberReponse";
 import type { Conversation } from "../types/Conversation";
+import type { ConversationType } from "../types/ConversationResponse";
 import type { Message } from "../types/Message";
 import UserAvatar from "../../../components/UserAvatar";
 
 type Props = {
   owner_id?: number;
-  title?: string;
-  conversationId?: string;
-  members?: MemberReponse[];
+  conversation: Conversation;
   onConversationRenamed?: (conversation: Conversation) => void;
+  onDraftPromoted?: (conversation: Conversation) => void;
 };
 
 const formatTime = (iso?: string) => {
@@ -26,11 +28,15 @@ const formatTime = (iso?: string) => {
 
 export default function ChatPanel({
   owner_id,
-  title,
-  conversationId,
-  members = [],
+  conversation,
   onConversationRenamed,
+  onDraftPromoted,
 }: Props) {
+  const isDraft = Boolean(conversation.isDraft);
+  const title = conversation.name;
+  const members = conversation.members ?? [];
+  const conversationId = isDraft ? undefined : String(conversation.id);
+
   const {
     messages,
     typingUsers,
@@ -45,6 +51,7 @@ export default function ChatPanel({
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const draftPromotionRef = useRef<Promise<Conversation> | null>(null);
 
   const isTypingRef = useRef(false);
   const lastTypingSentRef = useRef(0);
@@ -65,15 +72,16 @@ export default function ChatPanel({
     setIsRenaming(false);
     setNameInput(title ?? "");
     setRenameError(null);
+    draftPromotionRef.current = null;
 
     return () => {
       stopTyping(conversationId);
     };
-  }, [conversationId, title]);
+  }, [conversation.id, conversationId, title]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, typingUsers, conversationId]);
+  }, [messages, typingUsers, conversation.id]);
 
   const handleInputChange = (value: string) => {
     setMessage(value);
@@ -101,13 +109,24 @@ export default function ChatPanel({
   };
 
   const handleRenameSubmit = async () => {
-    if (!conversationId || renaming) return;
+    if (renaming) return;
     const trimmed = nameInput.trim();
     if (!trimmed) {
       setRenameError("Tên hội thoại không được để trống.");
       return;
     }
 
+    if (isDraft) {
+      onConversationRenamed?.({
+        ...conversation,
+        name: trimmed,
+        draftCustomName: trimmed,
+      });
+      setIsRenaming(false);
+      return;
+    }
+
+    if (!conversationId) return;
     setRenaming(true);
     setRenameError(null);
     try {
@@ -125,15 +144,44 @@ export default function ChatPanel({
     }
   };
 
+  const ensureRealConversation = async (): Promise<Conversation> => {
+    if (!isDraft) return conversation;
+    if (!draftPromotionRef.current) {
+      const type: ConversationType =
+        conversation.type === "GROUP" ? "GROUP" : "PRIVATE";
+      draftPromotionRef.current = createConversation(
+        {
+          type,
+          name: conversation.draftCustomName,
+          memberIds: conversation.draftMemberIds ?? [],
+        },
+        owner_id
+      ).catch((err) => {
+        draftPromotionRef.current = null;
+        throw err;
+      });
+    }
+    return draftPromotionRef.current;
+  };
+
   const dispatchMessage = async (tempId: string, text: string) => {
-    if (!conversationId || !owner_id) return;
+    if (!owner_id) return;
     try {
+      const targetConversation = await ensureRealConversation();
       const saved = await sendMessage({
-        conversationId: Number(conversationId),
+        conversationId: targetConversation.id,
         senderId: owner_id,
         text,
       });
       resolveOptimisticMessage(tempId, saved);
+      if (isDraft) {
+        onDraftPromoted?.({
+          ...targetConversation,
+          lastMessageId: saved.id,
+          lastMessageText: saved.text,
+          lastMessageAt: saved.createdAt,
+        });
+      }
     } catch {
       markOptimisticStatus(tempId, "failed");
     }
@@ -141,7 +189,7 @@ export default function ChatPanel({
 
   const handleSend = () => {
     const trimmed = message.trim();
-    if (!trimmed || !conversationId || !owner_id) {
+    if (!trimmed || !owner_id) {
       return;
     }
 
@@ -237,21 +285,19 @@ export default function ChatPanel({
             <div className="text-text font-semibold truncate">
               {title ?? t("chat.title")}
             </div>
-            {conversationId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNameInput(title ?? "");
-                  setRenameError(null);
-                  setIsRenaming(true);
-                }}
-                title="Đổi tên hội thoại"
-                aria-label="Đổi tên hội thoại"
-                className="p-1.5 rounded-md text-muted-text hover:text-text hover:bg-background transition-colors flex-none"
-              >
-                <Pencil className="w-4 h-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setNameInput(title ?? "");
+                setRenameError(null);
+                setIsRenaming(true);
+              }}
+              title="Đổi tên hội thoại"
+              aria-label="Đổi tên hội thoại"
+              className="p-1.5 rounded-md text-muted-text hover:text-text hover:bg-background transition-colors flex-none"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
           </>
         )}
       </div>

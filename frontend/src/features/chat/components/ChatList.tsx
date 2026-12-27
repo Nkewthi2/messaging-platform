@@ -52,9 +52,17 @@ export default function ChatList({
     : conversations;
 
   const handleConversationCreated = (conversation: Conversation) => {
-    upsertConversation(conversation);
+    if (!conversation.isDraft) {
+      upsertConversation(conversation);
+    }
     onSelect?.(conversation);
   };
+
+  const displayedConversations =
+    selectedConversation?.isDraft &&
+    !filteredConversations.some((c) => c.id === selectedConversation.id)
+      ? [selectedConversation, ...filteredConversations]
+      : filteredConversations;
 
   return (
     <div className="p-2">
@@ -90,12 +98,12 @@ export default function ChatList({
       </div>
 
       <div className="flex flex-col">
-        {filteredConversations.length === 0 ? (
+        {displayedConversations.length === 0 ? (
           <div className="p-3 text-sm text-muted-text">
             {t("chat.empty")}
           </div>
         ) : (
-          filteredConversations.map((c) => {
+          displayedConversations.map((c) => {
             const isSelected = selectedConversation?.id === c.id;
             const timeLabel = formatShortTime(c.lastMessageAt);
             const typingList = typingByConversation[c.id] ?? [];
@@ -160,6 +168,7 @@ export default function ChatList({
       <NewConversationModal
         isOpen={isNewModalOpen}
         currentUserId={currentUserId}
+        existingConversations={conversations}
         onClose={() => setIsNewModalOpen(false)}
         onCreated={handleConversationCreated}
       />

@@ -11,4 +11,7 @@ export interface Conversation {
   createdAt: string;
   ownerId: number;
   members: MemberReponse[];
+  isDraft?: boolean;
+  draftMemberIds?: number[];
+  draftCustomName?: string;
 }
