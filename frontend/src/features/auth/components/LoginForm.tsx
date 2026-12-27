@@ -31,8 +31,10 @@ export default function LoginForm() {
 
   const setToken = useAuthStore((s) => s.setToken)
   const navigate = useNavigate()
+  const [error, setError] = useState<string | null>(null)
 
   const onSubmit = async (data: LoginFormData) => {
+    setError(null)
     try {
       const response = await login(data);
       // extract token from response (flexible keys)
@@ -42,9 +44,9 @@ export default function LoginForm() {
         navigate('/')
         return
       }
-      console.log('login response (no token):', response)
-    } catch (error) {
-      console.log(error);
+      setError(t('common.error'))
+    } catch {
+      setError(t('common.error'))
     }
   };
 
@@ -60,28 +62,31 @@ export default function LoginForm() {
       <input
         {...register("username")}
         placeholder={t('auth.username')}
-        className="p-3 rounded text-text border border-border"
+        className="p-3 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
       />
 
       <input
         {...register("password")}
         type="password"
         placeholder={t('auth.password')}
-        className="p-3 rounded text-text border border-border"
+        className="p-3 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
       />
-      <div className="flex justify-center gap-1">
-        <p>{t('auth.notHaveAccount')}</p>
+
+      {error && <p className="text-sm text-red-500 text-center">{error}</p>}
+
+      <div className="flex justify-center gap-1 text-sm text-text">
+        <p className="text-muted-text">{t('auth.notHaveAccount')}</p>
         <span
           role="button"
           tabIndex={0}
           onClick={() => navigate('/register')}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') navigate('/register') }}
-          className="text-primary cursor-pointer"
+          className="text-primary cursor-pointer hover:underline"
         >
           {t('auth.register')}
         </span>
       </div>
-      <button className="self-center text-white p-3 px-5 rounded-full bg-primary">{t('auth.confirm')}</button>
+      <button className="self-center text-white font-medium p-3 px-6 rounded-full bg-primary">{t('auth.confirm')}</button>
     </form>
   );
 }

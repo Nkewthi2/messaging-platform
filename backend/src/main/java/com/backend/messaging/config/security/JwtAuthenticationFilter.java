@@ -63,10 +63,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authToken);
             }
-        } else {
-            System.out.println("Skip auth: username null or already authenticated");
         }
-    } catch (UsernameNotFoundException e) {
+    } catch (RuntimeException e) {
+        // Invalid, expired, or unknown-user token: leave SecurityContext unauthenticated
     }
 
         filterChain.doFilter(request, response);

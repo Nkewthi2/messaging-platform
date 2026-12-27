@@ -8,8 +8,10 @@ import com.backend.messaging.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @RequiredArgsConstructor
@@ -19,11 +21,18 @@ public class AuthService {
 	private final PasswordEncoder encoder;
 
 	public AuthResponse login(LoginRequest request) {
-		User user = userRepository.findByUsername(request.getUsername())
-				.orElseThrow(() -> new IllegalArgumentException("Invalid credentials"));
+		String username = request != null && request.getUsername() != null
+				? request.getUsername().trim()
+				: "";
+		String password = request != null && request.getPassword() != null
+				? request.getPassword()
+				: "";
 
-		if (!encoder.matches(request.getPassword(), user.getPassword())) {
-			throw new IllegalArgumentException("Invalid credentials");
+		User user = userRepository.findByUsername(username)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+
+		if (!encoder.matches(password, user.getPassword())) {
+			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
 		}
 
 		String accessToken = jwtService.generateToken(user);
@@ -37,10 +46,10 @@ public class AuthService {
 			return false;
 		}
 
-		String username = request.getUsername();
+		String username = request.getUsername() == null ? "" : request.getUsername().trim();
 		String password = request.getPassword();
 
-		if (username == null || username.trim().isEmpty()) {
+		if (username.isEmpty()) {
 			return false;
 		}
 
@@ -53,7 +62,7 @@ public class AuthService {
 		}
 
 		User user = User.builder()
-				.username(username.trim())
+				.username(username)
 				.password(encoder.encode(password))
 				.build();
 
