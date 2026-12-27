@@ -81,17 +81,16 @@ export default function NewConversationModal({
       const conversation = await createConversation(
         {
           type: isGroup ? "GROUP" : "PRIVATE",
-          name: isGroup
-            ? groupName.trim() || selectedUsers.map((u) => u.username).join(", ")
-            : selectedUsers[0].username,
+          name: isGroup ? groupName.trim() || undefined : undefined,
           memberIds: selectedUsers.map((u) => u.id),
         },
         currentUserId
       );
       onCreated(conversation);
       resetAndClose();
-    } catch {
-      setError(t("common.error"));
+    } catch (err: any) {
+      const msg = err?.response?.data?.message;
+      setError(typeof msg === "string" && msg.trim() ? msg : t("common.error"));
     } finally {
       setSubmitting(false);
     }
@@ -138,7 +137,7 @@ export default function NewConversationModal({
                 key={u.id}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-blue-500/15 text-text border border-border"
               >
-                {u.displayName || u.username}
+                {u.username}
                 <button
                   type="button"
                   onClick={() => toggleUser(u)}
@@ -156,7 +155,7 @@ export default function NewConversationModal({
             type="text"
             value={groupName}
             onChange={(e) => setGroupName(e.target.value)}
-            placeholder={t("chat.title")}
+            placeholder="Nhập tên nhóm (tùy chọn)..."
             className="w-full px-3 py-2 mb-3 rounded-md bg-background border border-border text-text placeholder:text-muted-text text-sm outline-none"
           />
         )}
@@ -185,17 +184,19 @@ export default function NewConversationModal({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <UserAvatar
                       src={u.avatar}
-                      name={u.displayName || u.username}
+                      name={u.username}
                       sizeClassName="w-8 h-8"
                       textClassName="text-xs"
                     />
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-text truncate">
-                        {u.displayName || u.username}
+                        {u.username}
                       </div>
-                      <div className="text-xs text-muted-text truncate">
-                        @{u.username}
-                      </div>
+                      {u.displayName && u.displayName !== u.username && (
+                        <div className="text-xs text-muted-text truncate">
+                          {u.displayName}
+                        </div>
+                      )}
                     </div>
                   </div>
                   {selected && <Check className="w-4 h-4 text-blue-500 flex-none" />}

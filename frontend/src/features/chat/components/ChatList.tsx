@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "../../../i18n";
 import { Plus, Search } from "lucide-react";
 import { useConversation } from "../hooks/useConversaton";
@@ -10,6 +10,7 @@ type Props = {
   currentUserId?: number | null;
   selectedConversation?: Conversation | null;
   onSelect?: (conversation: Conversation) => void;
+  onSelectedConversationUpdated?: (conversation: Conversation) => void;
 };
 
 const formatShortTime = (iso?: string | null) => {
@@ -23,10 +24,25 @@ export default function ChatList({
   currentUserId,
   selectedConversation,
   onSelect,
+  onSelectedConversationUpdated,
 }: Props) {
-  const { conversations, upsertConversation } = useConversation(currentUserId);
+  const { conversations, typingByConversation, upsertConversation } =
+    useConversation(currentUserId);
   const [searchQuery, setSearchQuery] = useState("");
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!selectedConversation) return;
+    const latest = conversations.find((c) => c.id === selectedConversation.id);
+    if (
+      latest &&
+      (latest.name !== selectedConversation.name ||
+        latest.avatar !== selectedConversation.avatar ||
+        latest.members.length !== selectedConversation.members.length)
+    ) {
+      onSelectedConversationUpdated?.(latest);
+    }
+  }, [conversations, selectedConversation, onSelectedConversationUpdated]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredConversations = normalizedQuery
@@ -82,6 +98,8 @@ export default function ChatList({
           filteredConversations.map((c) => {
             const isSelected = selectedConversation?.id === c.id;
             const timeLabel = formatShortTime(c.lastMessageAt);
+            const typingList = typingByConversation[c.id] ?? [];
+            const isTyping = typingList.length > 0;
             const preview = c.lastMessageText
               ? c.lastMessageText
               : c.lastMessageId
@@ -117,9 +135,20 @@ export default function ChatList({
                       )}
                     </div>
 
-                    <div className="text-sm text-muted-text truncate">
-                      {preview}
-                    </div>
+                    {isTyping ? (
+                      <div
+                        aria-label="Đang nhập tin nhắn"
+                        className="flex items-center gap-1 h-5"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.2s]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.1s]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
+                      </div>
+                    ) : (
+                      <div className="text-sm text-muted-text truncate">
+                        {preview}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

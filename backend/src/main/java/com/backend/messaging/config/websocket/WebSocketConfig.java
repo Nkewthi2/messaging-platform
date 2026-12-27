@@ -32,6 +32,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final String CONVERSATION_TOPIC_PREFIX = "/topic/conversations/";
     private static final String USER_TOPIC_PREFIX = "/topic/users/";
     private static final String USER_CONVERSATIONS_SUFFIX = "/conversations";
+    private static final String USER_TYPING_SUFFIX = "/typing";
 
     private final JwtService jwtService;
     private final TokenBlacklistService tokenBlacklistService;
@@ -102,7 +103,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                                 || !(auth.getPrincipal() instanceof User user)) {
                             throw new AccessDeniedException("Unauthenticated WebSocket subscription");
                         }
-                        String idPart = destination.substring(CONVERSATION_TOPIC_PREFIX.length());
+                        String rest = destination.substring(CONVERSATION_TOPIC_PREFIX.length());
+                        String idPart = rest.contains("/") ? rest.substring(0, rest.indexOf('/')) : rest;
                         Long conversationId = Long.parseLong(idPart);
                         if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(
                                 conversationId, user.getId())) {
@@ -110,18 +112,22 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                         }
                     } else if (destination != null
                             && destination.startsWith(USER_TOPIC_PREFIX)
-                            && destination.endsWith(USER_CONVERSATIONS_SUFFIX)) {
+                            && (destination.endsWith(USER_CONVERSATIONS_SUFFIX)
+                                    || destination.endsWith(USER_TYPING_SUFFIX))) {
                         if (!(accessor.getUser() instanceof UsernamePasswordAuthenticationToken auth)
                                 || !(auth.getPrincipal() instanceof User user)) {
                             throw new AccessDeniedException("Unauthenticated WebSocket subscription");
                         }
+                        String suffix = destination.endsWith(USER_TYPING_SUFFIX)
+                                ? USER_TYPING_SUFFIX
+                                : USER_CONVERSATIONS_SUFFIX;
                         String idPart = destination.substring(
                                 USER_TOPIC_PREFIX.length(),
-                                destination.length() - USER_CONVERSATIONS_SUFFIX.length()
+                                destination.length() - suffix.length()
                         );
                         Long targetUserId = Long.parseLong(idPart);
                         if (!targetUserId.equals(user.getId())) {
-                            throw new AccessDeniedException("Cannot subscribe to another user's conversations");
+                            throw new AccessDeniedException("Cannot subscribe to another user's topic");
                         }
                     }
                 }

@@ -1,8 +1,10 @@
 package com.backend.messaging.controller;
 
+import java.util.Collections;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.backend.messaging.dto.message.MessageDto;
+import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.User;
@@ -24,19 +28,33 @@ public class MessageController {
     MessageService messageService;
 
     @PostMapping
-    public Message create(
+    public MessageDto create(
             @PathVariable Long conversationId,
             @RequestBody SendMessageRequest request,
             Authentication authentication
     ) {
         User user = extractUser(authentication);
-        return messageService.create(conversationId, user.getId(), request);
+        Message saved = messageService.create(conversationId, user.getId(), request);
+        return MessageDto.from(saved, Collections.emptyList());
     }
 
     @GetMapping
-    public List<Message> list(@PathVariable Long conversationId, Authentication authentication) {
+    public List<MessageDto> list(@PathVariable Long conversationId, Authentication authentication) {
         User user = extractUser(authentication);
         return messageService.getByConversation(conversationId, user.getId());
+    }
+
+    @PostMapping("/read")
+    public ResponseEntity<MessageReadEvent> markAsRead(
+            @PathVariable Long conversationId,
+            Authentication authentication
+    ) {
+        User user = extractUser(authentication);
+        MessageReadEvent event = messageService.markConversationAsRead(conversationId, user.getId());
+        if (event == null) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(event);
     }
 
     private User extractUser(Authentication authentication) {
