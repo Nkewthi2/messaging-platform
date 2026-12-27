@@ -1,8 +1,30 @@
-import {conversations} from "../api";
+import {
+  conversations,
+  createConversationApi,
+  searchUsersApi,
+  type CreateConversationPayload,
+  type UserSearchResult,
+} from "../api";
 import { mapConversation } from "../mappers/mapConversation";
+import type { Conversation } from "../types/Conversation";
 
-export const getConversations = async () => {
-  const response =
-    await conversations();
-  return response.map(mapConversation);
+export const getConversations = async (
+  currentUserId?: number | null
+): Promise<Conversation[]> => {
+  const response = await conversations();
+  return response.map((c) => mapConversation(c, currentUserId));
+};
+
+export const createConversation = async (
+  payload: CreateConversationPayload,
+  currentUserId?: number | null
+): Promise<Conversation> => {
+  const response = await createConversationApi(payload);
+  return mapConversation(response, currentUserId);
+};
+
+export const searchUsers = async (
+  query: string
+): Promise<UserSearchResult[]> => {
+  return searchUsersApi(query);
 };

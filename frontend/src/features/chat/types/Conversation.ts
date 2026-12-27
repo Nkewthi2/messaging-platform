@@ -1,8 +1,14 @@
+import type { MemberReponse } from "./MemberReponse";
+
 export interface Conversation {
   id: number;
-  type: String;
+  type: string;
   name: string;
-  lastMessageId: number | null;
+  avatar?: string | null;
+  lastMessageId: string | null;
+  lastMessageText?: string | null;
+  lastMessageAt?: string | null;
   createdAt: string;
   ownerId: number;
+  members: MemberReponse[];
 }
