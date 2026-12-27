@@ -52,16 +52,16 @@ export default function Header() {
   }
 
   return (
-    <div className="w-full bg-header">
+    <div className="w-full bg-header border-b border-border">
       <div className="flex items-center justify-end gap-3 w-full px-10 py-3">
       <div className="select-wrapper">
         <select
           value={locale}
           onChange={(e) => handleLocaleChange(e.target.value as Locale)}
-          className="p-2 pr-8 rounded bg-transparent text-primary border border-border"
+          className="p-2 pr-8 rounded bg-surface text-text border border-border"
         >
-          <option value="vi">Tiếng Việt</option>
-          <option value="en">English</option>
+          <option value="vi" className="bg-surface text-text">Tiếng Việt</option>
+          <option value="en" className="bg-surface text-text">English</option>
         </select>
         <span className="arrow text-muted-text" aria-hidden>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -74,10 +74,10 @@ export default function Header() {
         <select
           value={theme}
           onChange={(e) => handleThemeChange(e.target.value as ThemeName)}
-          className="p-2 pr-8 rounded bg-transparent text-primary border border-border"
+          className="p-2 pr-8 rounded bg-surface text-text border border-border"
         >
           {(['white','black'] as ThemeName[]).map((k) => (
-            <option key={k} value={k}>
+            <option key={k} value={k} className="bg-surface text-text">
               {t(`theme.${k}` as any)}
             </option>
           ))}
@@ -93,7 +93,7 @@ export default function Header() {
         <button
           type="button"
           onClick={handleLogout}
-          className="p-2 rounded text-primary-text border border-border"
+          className="px-3 py-2 rounded bg-surface text-text border border-border hover:bg-background transition-colors"
         >
           {t('auth.logout')}
         </button>

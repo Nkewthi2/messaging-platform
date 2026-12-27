@@ -26,19 +26,19 @@
 @layer base {
 	:root {
 	/* Core palette */
-	--text: #0e051a;
-	--background: #f8f7fd;
-	--background-click: #f1f4f6;
-	--primary: #2463eb;
+	--text: #0f172a;
+	--background: #f8fafc;
+	--background-click: #e2e8f0;
+	--primary: #2563eb;
 	--secondary: #1f2937;
-	--accent: #61a6fa;
+	--accent: #60a5fa;
 
 	/* Derived colors */
 	--surface: #ffffff;
 	--header: #ffffff;
 	--primary-text: #ffffff;
-	--muted-text: #64748b;
-	--border: #e2e8f0;
+	--muted-text: #475569;
+	--border: #cbd5e1;
 
 	--radius-sm: 6px;
 	--radius-md: 10px;
@@ -48,24 +48,34 @@
 	}
 
 	.dark {
-	--text: #f3f4f6;
-	--background: #111827;
-	--background-click: #1f2937;
-	--surface: #273446;
-	--header: #1f2937;
+	--text: #f8fafc;
+	--background: #0f172a;
+	--background-click: #334155;
+	--surface: #1e293b;
+	--header: #1e293b;
 
 	--primary: #3b82f6;
 	--accent: #60a5fa;
 
-	--secondary: #374151;
+	--secondary: #334155;
 
 	--primary-text: #ffffff;
-	--muted-text: #9ca3af;
-	--border: #374151;
+	--muted-text: #cbd5e1;
+	--border: #475569;
 
 	--shadow-soft: 0 12px 28px rgba(0, 0, 0, 0.4);
 
 		/* slightly lighter overlay for dark surfaces */
-		--surface-hover: rgba(255,255,255,0.04);
+		--surface-hover: rgba(255,255,255,0.06);
+	}
+
+	body {
+		background-color: var(--background);
+		color: var(--text);
+	}
+
+	select option {
+		background-color: var(--surface);
+		color: var(--text);
 	}
 }
