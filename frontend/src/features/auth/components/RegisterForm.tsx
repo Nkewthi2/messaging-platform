@@ -10,6 +10,29 @@ type RegisterFormData = {
   confirmPassword: string;
 };
 
+const resolveRegisterError = (err: any): string => {
+  if (!err?.response) {
+    return t("auth.error.network");
+  }
+  const code = err.response.data?.message;
+  const status = err.response.status;
+  switch (code) {
+    case "AUTH_USERNAME_REQUIRED":
+      return t("auth.error.usernameRequired");
+    case "AUTH_USERNAME_INVALID":
+      return t("auth.error.usernameInvalid");
+    case "AUTH_PASSWORD_REQUIRED":
+      return t("auth.error.passwordRequired");
+    case "AUTH_PASSWORD_TOO_SHORT":
+      return t("auth.error.passwordTooShort");
+    case "AUTH_USERNAME_EXISTS":
+      return t("auth.error.usernameExists");
+    default:
+      if (status === 409) return t("auth.error.usernameExists");
+      return t("common.error");
+  }
+};
+
 export default function RegisterForm() {
   const { register, handleSubmit } = useForm<RegisterFormData>();
   const navigate = useNavigate();
@@ -28,12 +51,24 @@ export default function RegisterForm() {
     const password = data.password ?? "";
     const confirmPassword = data.confirmPassword ?? "";
 
-    if (!username || !password) {
-      setError(t("common.error"));
+    if (!username) {
+      setError(t("auth.error.usernameRequired"));
+      return;
+    }
+    if (username.length < 3 || username.length > 50 || /\s/.test(username)) {
+      setError(t("auth.error.usernameInvalid"));
+      return;
+    }
+    if (!password) {
+      setError(t("auth.error.passwordRequired"));
+      return;
+    }
+    if (password.length < 6) {
+      setError(t("auth.error.passwordTooShort"));
       return;
     }
     if (password !== confirmPassword) {
-      setError(`${t("auth.password")} ≠ ${t("auth.confirmPassword")}`);
+      setError(t("auth.error.confirmPasswordMismatch"));
       return;
     }
 
@@ -42,12 +77,12 @@ export default function RegisterForm() {
     try {
       const ok = await registerApi({ username, password });
       if (ok) {
-        navigate("/login");
+        navigate("/login", { state: { registered: true } });
         return;
       }
-      setError(t("common.error"));
-    } catch {
-      setError(t("common.error"));
+      setError(t("auth.error.usernameExists"));
+    } catch (err) {
+      setError(resolveRegisterError(err));
     } finally {
       setSubmitting(false);
     }
@@ -61,6 +96,7 @@ export default function RegisterForm() {
 
       <input
         {...register("username")}
+        autoComplete="username"
         placeholder={t("auth.username")}
         className="p-3 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
       />
@@ -68,6 +104,7 @@ export default function RegisterForm() {
       <input
         {...register("password")}
         type="password"
+        autoComplete="new-password"
         placeholder={t("auth.password")}
         className="p-3 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
       />
@@ -75,6 +112,7 @@ export default function RegisterForm() {
       <input
         {...register("confirmPassword")}
         type="password"
+        autoComplete="new-password"
         placeholder={t("auth.confirmPassword")}
         className="p-3 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
       />
@@ -90,6 +128,7 @@ export default function RegisterForm() {
       </button>
 
       <div className="flex justify-center gap-1 text-sm text-text">
+        <p className="text-muted-text">{t("auth.alreadyHaveAccount")}</p>
         <span
           role="button"
           tabIndex={0}

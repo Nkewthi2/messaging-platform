@@ -28,11 +28,18 @@ public class AuthService {
 				? request.getPassword()
 				: "";
 
+		if (username.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_USERNAME_REQUIRED");
+		}
+		if (password.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_PASSWORD_REQUIRED");
+		}
+
 		User user = userRepository.findByUsername(username)
-				.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials"));
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "AUTH_USER_NOT_FOUND"));
 
 		if (!encoder.matches(password, user.getPassword())) {
-			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "AUTH_WRONG_PASSWORD");
 		}
 
 		String accessToken = jwtService.generateToken(user);
@@ -43,22 +50,26 @@ public class AuthService {
 
 	public Boolean register(RegisterRequest request) {
 		if (request == null) {
-			return false;
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_USERNAME_REQUIRED");
 		}
 
 		String username = request.getUsername() == null ? "" : request.getUsername().trim();
-		String password = request.getPassword();
+		String password = request.getPassword() == null ? "" : request.getPassword();
 
 		if (username.isEmpty()) {
-			return false;
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_USERNAME_REQUIRED");
 		}
-
-		if (password == null || password.trim().isEmpty()) {
-			return false;
+		if (username.length() < 3 || username.length() > 50 || username.matches(".*\\s+.*")) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_USERNAME_INVALID");
 		}
-
+		if (password.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_PASSWORD_REQUIRED");
+		}
+		if (password.length() < 6) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "AUTH_PASSWORD_TOO_SHORT");
+		}
 		if (userRepository.findByUsername(username).isPresent()) {
-			return false;
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "AUTH_USERNAME_EXISTS");
 		}
 
 		User user = User.builder()
