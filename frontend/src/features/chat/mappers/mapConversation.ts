@@ -13,12 +13,13 @@ export const mapConversation = (
 
   const displayName =
     conversation.type === "PRIVATE"
-      ? otherMember?.username ??
-        conversation.name ??
-        members.map((m) => m.username).join(", ")
+      ? otherMember?.displayName ||
+        otherMember?.username ||
+        conversation.name ||
+        members.map((m) => m.displayName || m.username).join(", ")
       : conversation.name && conversation.name.trim().length > 0
       ? conversation.name
-      : members.map((m) => m.username).join(", ");
+      : members.map((m) => m.displayName || m.username).join(", ");
 
   return {
     id: conversation.id,

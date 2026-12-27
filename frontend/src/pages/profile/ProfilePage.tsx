@@ -1,24 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Camera } from "lucide-react";
 import Header from "../../components/Header";
+import AvatarCropModal from "../../components/AvatarCropModal";
+import UserAvatar from "../../components/UserAvatar";
 import { api } from "../../services/api/client";
 import { t } from "../../i18n";
 
 type UserProfile = {
   id: number;
   username: string;
+  displayName?: string | null;
   avatar: string | null;
   createdAt?: string;
 };
 
 export default function ProfilePage() {
   const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [displayName, setDisplayName] = useState("");
   const [avatar, setAvatar] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [rawImageSrc, setRawImageSrc] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +36,7 @@ export default function ProfilePage() {
         if (!mounted) return;
         const data: UserProfile = resp.data;
         setProfile(data);
+        setDisplayName(data.displayName || data.username || "");
         setAvatar(data.avatar ?? "");
       })
       .catch(() => {
@@ -47,29 +52,47 @@ export default function ProfilePage() {
     };
   }, []);
 
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setError("Vui lòng chọn tệp hình ảnh hợp lệ.");
+      return;
+    }
+
+    setError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setRawImageSrc(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccess(false);
 
-    if (newPassword && newPassword !== confirmPassword) {
-      setError(`${t("auth.password")} ≠ ${t("auth.confirmPassword")}`);
+    const trimmedName = displayName.trim();
+    if (!trimmedName) {
+      setError("Tên người dùng không được để trống.");
       return;
     }
 
     setSaving(true);
     try {
       const resp = await api.put("/users/me", {
+        displayName: trimmedName,
         avatar: avatar.trim(),
-        currentPassword: currentPassword || null,
-        newPassword: newPassword || null,
       });
       const updated: UserProfile = resp.data;
       setProfile(updated);
+      setDisplayName(updated.displayName || updated.username || "");
       setAvatar(updated.avatar ?? "");
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
       setSuccess(true);
       window.dispatchEvent(new CustomEvent("profile-updated", { detail: updated }));
     } catch (err: any) {
@@ -79,9 +102,6 @@ export default function ProfilePage() {
       setSaving(false);
     }
   };
-
-  const previewAvatar =
-    avatar.trim() || `https://i.pravatar.cc/96?u=${profile?.id ?? "me"}`;
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-text">
@@ -106,84 +126,67 @@ export default function ProfilePage() {
               {t("common.loading")}
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              <div className="flex items-center gap-4 pb-2">
-                <img
-                  src={previewAvatar}
-                  alt={profile?.username ?? "avatar"}
-                  className="w-16 h-16 rounded-full object-cover border border-border flex-none"
-                />
-                <div className="min-w-0">
-                  <div className="text-lg font-semibold text-text truncate">
-                    {profile?.username}
-                  </div>
-                  <div className="text-xs text-muted-text">
-                    ID #{profile?.id}
-                  </div>
+            <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+              <div className="flex flex-col items-center gap-3 pb-2">
+                <div className="relative group">
+                  <UserAvatar
+                    src={avatar}
+                    name={displayName || profile?.username}
+                    sizeClassName="w-28 h-28"
+                    textClassName="text-3xl"
+                    className="border-2 border-border"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Chọn ảnh từ máy tính"
+                    className="absolute bottom-0 right-0 p-2 rounded-full bg-primary text-primary-text shadow-md hover:opacity-90 transition-opacity"
+                  >
+                    <Camera className="w-4 h-4" />
+                  </button>
                 </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileSelected}
+                  className="hidden"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3.5 py-1.5 rounded-lg border border-border text-sm text-text hover:bg-background transition-colors"
+                >
+                  Chọn ảnh từ máy tính
+                </button>
+
+                {profile?.username && (
+                  <div className="text-xs text-muted-text">
+                    @{profile.username}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-1.5">
                 <label className="text-sm font-medium text-text">
-                  {t("auth.username")}
+                  Tên người dùng
                 </label>
                 <input
                   type="text"
-                  value={profile?.username ?? ""}
-                  disabled
-                  className="p-2.5 rounded-lg bg-background text-muted-text border border-border cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium text-text">
-                  Avatar URL
-                </label>
-                <input
-                  type="url"
-                  value={avatar}
-                  onChange={(e) => setAvatar(e.target.value)}
-                  placeholder="https://example.com/avatar.png"
+                  maxLength={100}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Nhập tên người dùng..."
                   className="p-2.5 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
                 />
               </div>
 
-              <div className="pt-2 border-t border-border flex flex-col gap-3">
-                <div className="text-sm font-semibold text-text">
-                  {t("auth.password")}
-                </div>
-
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder={`${t("auth.password")} (hiện tại)`}
-                  className="p-2.5 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
-                />
-
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder={`${t("auth.password")} (mới)`}
-                  className="p-2.5 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
-                />
-
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder={t("auth.confirmPassword")}
-                  className="p-2.5 rounded-lg bg-surface text-text placeholder:text-muted-text border border-border outline-none"
-                />
-              </div>
-
-              {error && (
-                <div className="text-sm text-red-500">{error}</div>
-              )}
+              {error && <div className="text-sm text-red-500">{error}</div>}
               {success && (
                 <div className="text-sm text-green-600 dark:text-green-400">
-                  {t("settings.save")} ✓
+                  Đã lưu thay đổi thành công.
                 </div>
               )}
 
@@ -207,6 +210,16 @@ export default function ProfilePage() {
           )}
         </div>
       </div>
+
+      <AvatarCropModal
+        imageSrc={rawImageSrc}
+        onCancel={() => setRawImageSrc(null)}
+        onConfirm={(croppedDataUrl) => {
+          setAvatar(croppedDataUrl);
+          setRawImageSrc(null);
+          setSuccess(false);
+        }}
+      />
     </div>
   );
 }
