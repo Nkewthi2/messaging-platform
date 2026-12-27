@@ -3,9 +3,9 @@ package com.backend.messaging.service;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,9 +21,6 @@ import lombok.RequiredArgsConstructor;
 public class UserService {
     @Autowired
     private UserRepository userRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
 
     public UserInfo getMe() {
         User currentUser = (User) SecurityContextHolder
@@ -45,17 +42,17 @@ public class UserService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found"));
 
         if (request != null) {
+            if (request.getDisplayName() != null) {
+                String trimmedName = request.getDisplayName().trim();
+                if (trimmedName.length() > 100) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Display name must be at most 100 characters");
+                }
+                user.setDisplayName(trimmedName.isEmpty() ? user.getUsername() : trimmedName);
+            }
+
             if (request.getAvatar() != null) {
                 String trimmedAvatar = request.getAvatar().trim();
                 user.setAvatar(trimmedAvatar.isEmpty() ? null : trimmedAvatar);
-            }
-
-            if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
-                if (request.getCurrentPassword() == null
-                        || !passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Current password is incorrect");
-                }
-                user.setPassword(passwordEncoder.encode(request.getNewPassword()));
             }
         }
 
@@ -72,7 +69,7 @@ public class UserService {
         String trimmed = query == null ? "" : query.trim();
         List<User> users = trimmed.isEmpty()
                 ? userRepository.findTop20ByIdNot(currentUser.getId())
-                : userRepository.findTop20ByUsernameContainingIgnoreCaseAndIdNot(trimmed, currentUser.getId());
+                : userRepository.searchByUsernameOrDisplayName(trimmed, currentUser.getId(), PageRequest.of(0, 20));
 
         return users.stream()
                 .map(this::toUserInfo)
@@ -80,9 +77,14 @@ public class UserService {
     }
 
     private UserInfo toUserInfo(User user) {
+        String effectiveDisplayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+                ? user.getDisplayName()
+                : user.getUsername();
+
         return UserInfo.builder()
                 .id(user.getId())
                 .username(user.getUsername())
+                .displayName(effectiveDisplayName)
                 .avatar(user.getAvatar())
                 .createdAt(user.getCreatedAt())
                 .build();

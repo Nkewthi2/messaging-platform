@@ -7,10 +7,12 @@ import websocketService from "../features/chat/services/websocket.service"
 import { useNavigate } from "react-router-dom"
 import { api } from "../services/api/client"
 import { LogOut, MessageSquare, User as UserIcon } from "lucide-react"
+import UserAvatar from "./UserAvatar"
 
 type CurrentUser = {
   id: number
   username: string
+  displayName?: string | null
   avatar: string | null
 }
 
@@ -118,10 +120,6 @@ export default function Header() {
     }
   }
 
-  const avatarUrl =
-    user?.avatar ||
-    `https://i.pravatar.cc/40?u=${user?.id ?? 'me'}`
-
   return (
     <div className="w-full bg-header border-b border-border">
       <div className="flex items-center justify-between gap-3 w-full px-6 py-2.5">
@@ -183,14 +181,15 @@ export default function Header() {
                 aria-expanded={menuOpen}
                 className="flex items-center gap-2 p-1 pr-2.5 rounded-full bg-surface border border-border hover:bg-background transition-colors"
               >
-                <img
-                  src={avatarUrl}
-                  alt={user?.username ?? 'avatar'}
-                  className="w-8 h-8 rounded-full object-cover"
+                <UserAvatar
+                  src={user?.avatar}
+                  name={user?.displayName || user?.username}
+                  sizeClassName="w-8 h-8"
+                  textClassName="text-xs"
                 />
-                {user?.username && (
+                {(user?.displayName || user?.username) && (
                   <span className="text-sm font-medium text-text hidden sm:inline max-w-[120px] truncate">
-                    {user.username}
+                    {user?.displayName || user?.username}
                   </span>
                 )}
               </button>
@@ -200,11 +199,16 @@ export default function Header() {
                   role="menu"
                   className="absolute right-0 mt-2 w-52 rounded-xl bg-surface border border-border shadow-lg py-1.5 z-50"
                 >
-                  {user?.username && (
+                  {(user?.displayName || user?.username) && (
                     <div className="px-3.5 py-2 border-b border-border">
                       <div className="text-sm font-semibold text-text truncate">
-                        {user.username}
+                        {user?.displayName || user?.username}
                       </div>
+                      {user?.username && (
+                        <div className="text-xs text-muted-text truncate">
+                          @{user.username}
+                        </div>
+                      )}
                     </div>
                   )}
 

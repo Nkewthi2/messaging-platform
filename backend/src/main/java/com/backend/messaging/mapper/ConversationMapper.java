@@ -50,9 +50,16 @@ public final class ConversationMapper {
 
     private static ConversationMemberDto toMemberDto(ConversationMember member) {
         User memberUser = member.getUser();
+        String displayName = null;
+        if (memberUser != null) {
+            displayName = (memberUser.getDisplayName() != null && !memberUser.getDisplayName().isBlank())
+                    ? memberUser.getDisplayName()
+                    : memberUser.getUsername();
+        }
         return ConversationMemberDto.builder()
                 .userId(memberUser != null ? memberUser.getId() : null)
                 .username(memberUser != null ? memberUser.getUsername() : null)
+                .displayName(displayName)
                 .avatar(memberUser != null ? memberUser.getAvatar() : null)
                 .role(member.getRole())
                 .joinedAt(member.getJoinedAt())

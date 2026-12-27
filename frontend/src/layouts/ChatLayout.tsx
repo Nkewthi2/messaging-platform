@@ -64,6 +64,7 @@ export default function ChatLayout({ children }: Props) {
                 owner_id={currentUserId ?? undefined}
                 title={selectedConversation.name}
                 conversationId={String(selectedConversation.id)}
+                members={selectedConversation.members}
               />
             ) : (
               <div className="flex-1 flex items-center justify-center text-muted-text">

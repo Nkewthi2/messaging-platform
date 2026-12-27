@@ -3,11 +3,14 @@ import { t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { sendMessage } from "../services/chat.service";
 import { Send } from "lucide-react";
+import type { MemberReponse } from "../types/MemberReponse";
+import UserAvatar from "../../../components/UserAvatar";
 
 type Props = {
   owner_id?: number;
   title?: string;
   conversationId?: string;
+  members?: MemberReponse[];
 };
 
 const formatTime = (iso?: string) => {
@@ -21,6 +24,7 @@ export default function ChatPanel({
   owner_id,
   title,
   conversationId,
+  members = [],
 }: Props) {
   const messages = useChatMessages(conversationId);
   const [message, setMessage] = useState("");
@@ -60,6 +64,9 @@ export default function ChatPanel({
           messages.map((m) => {
             const isOwner = m.senderId === owner_id;
             const timeLabel = formatTime(m.createdAt);
+            const sender = !isOwner
+              ? members.find((member) => member.userId === m.senderId)
+              : undefined;
             return (
               <div
                 key={m.id}
@@ -68,10 +75,12 @@ export default function ChatPanel({
                 }`}
               >
                 {!isOwner && (
-                  <img
-                    src={`https://i.pravatar.cc/40?u=${m.senderId}`}
-                    alt="avatar"
-                    className="w-8 h-8 rounded-full object-cover mr-2 self-end"
+                  <UserAvatar
+                    src={sender?.avatar}
+                    name={sender?.displayName || sender?.username}
+                    sizeClassName="w-8 h-8"
+                    textClassName="text-xs"
+                    className="mr-2 self-end"
                   />
                 )}
 

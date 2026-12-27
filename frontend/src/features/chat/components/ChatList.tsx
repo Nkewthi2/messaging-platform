@@ -4,6 +4,7 @@ import { Plus, Search } from "lucide-react";
 import { useConversation } from "../hooks/useConversaton";
 import type { Conversation } from "../types/Conversation";
 import NewConversationModal from "./NewConversationModal";
+import UserAvatar from "../../../components/UserAvatar";
 
 type Props = {
   currentUserId?: number | null;
@@ -98,10 +99,10 @@ export default function ChatList({
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <img
-                    src={c.avatar || `https://i.pravatar.cc/40?u=${c.id}`}
-                    alt="avatar"
-                    className="w-10 h-10 rounded-full object-cover flex-none"
+                  <UserAvatar
+                    src={c.avatar}
+                    name={c.name}
+                    sizeClassName="w-10 h-10"
                   />
 
                   <div className="min-w-0 flex-1">

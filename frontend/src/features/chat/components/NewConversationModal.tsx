@@ -4,6 +4,7 @@ import { t } from "../../../i18n";
 import { createConversation, searchUsers } from "../services/conversation.service";
 import type { UserSearchResult } from "../api";
 import type { Conversation } from "../types/Conversation";
+import UserAvatar from "../../../components/UserAvatar";
 
 type Props = {
   isOpen: boolean;
@@ -137,7 +138,7 @@ export default function NewConversationModal({
                 key={u.id}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-blue-500/15 text-text border border-border"
               >
-                {u.username}
+                {u.displayName || u.username}
                 <button
                   type="button"
                   onClick={() => toggleUser(u)}
@@ -182,14 +183,20 @@ export default function NewConversationModal({
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <img
-                      src={u.avatar || `https://i.pravatar.cc/40?u=${u.id}`}
-                      alt={u.username}
-                      className="w-8 h-8 rounded-full object-cover flex-none"
+                    <UserAvatar
+                      src={u.avatar}
+                      name={u.displayName || u.username}
+                      sizeClassName="w-8 h-8"
+                      textClassName="text-xs"
                     />
-                    <span className="text-sm font-medium text-text truncate">
-                      {u.username}
-                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-text truncate">
+                        {u.displayName || u.username}
+                      </div>
+                      <div className="text-xs text-muted-text truncate">
+                        @{u.username}
+                      </div>
+                    </div>
                   </div>
                   {selected && <Check className="w-4 h-4 text-blue-500 flex-none" />}
                 </button>

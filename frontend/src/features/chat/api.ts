@@ -4,6 +4,7 @@ import type { ConversationReponse, ConversationType } from "./types/Conversation
 export interface UserSearchResult {
   id: number;
   username: string;
+  displayName?: string | null;
   avatar: string | null;
   createdAt?: string;
 }
