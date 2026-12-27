@@ -14,8 +14,8 @@ export default function AuthLayout({ children }: Props) {
         </div>
       </header>
 
-      <div className="flex items-center justify-center py-12 px-4">
-        <div className="w-full max-w-md p-8 rounded-2xl bg-surface border border-border shadow-sm">
+      <div className="flex items-center justify-center py-6 sm:py-12 px-3 sm:px-4">
+        <div className="w-full max-w-md p-5 sm:p-8 rounded-2xl bg-surface border border-border shadow-sm">
           {children}
         </div>
       </div>

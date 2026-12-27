@@ -44,10 +44,14 @@ export default function ChatLayout({ children }: Props) {
   void children;
 
   return (
-    <div className="h-screen flex flex-col bg-background text-text overflow-hidden">
+    <div className="h-[100dvh] flex flex-col bg-background text-text overflow-hidden">
       <Header />
-      <div className="flex-1 min-h-0 bg-transparent overflow-hidden flex gap-4 p-4">
-        <aside className="w-1/3 flex-none min-h-0">
+      <div className="flex-1 min-h-0 bg-transparent overflow-hidden flex gap-2 sm:gap-4 p-2 sm:p-4">
+        <aside
+          className={`${
+            selectedConversation ? "hidden md:block" : "block"
+          } w-full md:w-80 lg:w-96 flex-none min-h-0`}
+        >
           <div className="h-full border border-border rounded-[12px] bg-surface overflow-auto">
             <ChatList
               currentUserId={currentUserId}
@@ -58,17 +62,22 @@ export default function ChatLayout({ children }: Props) {
           </div>
         </aside>
 
-        <main className="flex-1 min-h-0">
+        <main
+          className={`${
+            selectedConversation ? "block" : "hidden md:block"
+          } flex-1 min-w-0 min-h-0`}
+        >
           <div className="h-full border border-border rounded-[12px] bg-surface flex flex-col overflow-hidden">
             {selectedConversation ? (
               <ChatPanel
                 owner_id={currentUserId ?? undefined}
                 conversation={selectedConversation}
+                onBack={() => setSelectedConversation(null)}
                 onConversationRenamed={setSelectedConversation}
                 onDraftPromoted={setSelectedConversation}
               />
             ) : (
-              <div className="flex-1 flex items-center justify-center text-muted-text">
+              <div className="flex-1 flex items-center justify-center text-muted-text px-4 text-center">
                 {t("chat.start")}
               </div>
             )}
