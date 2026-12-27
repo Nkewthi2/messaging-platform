@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Conversation } from "../features/chat/types/Conversation";
+import Header from "../components/Header";
 import ChatList from "../features/chat/components/ChatList";
 import ChatPanel from "../features/chat/components/ChatPanel";
 import websocketService from "../features/chat/services/websocket.service";
@@ -43,9 +44,10 @@ export default function ChatLayout({ children }: Props) {
   void children;
 
   return (
-    <div className="min-h-screen bg-background text-text">
-      <div className="h-screen bg-transparent rounded-lg overflow-hidden flex gap-4 p-5">
-        <aside className="w-1/3 flex-none">
+    <div className="h-screen flex flex-col bg-background text-text overflow-hidden">
+      <Header />
+      <div className="flex-1 min-h-0 bg-transparent overflow-hidden flex gap-4 p-4">
+        <aside className="w-1/3 flex-none min-h-0">
           <div className="h-full border border-border rounded-[12px] bg-surface overflow-auto">
             <ChatList
               currentUserId={currentUserId}
@@ -55,8 +57,8 @@ export default function ChatLayout({ children }: Props) {
           </div>
         </aside>
 
-        <main className="flex-1">
-          <div className="h-full border border-border rounded-[12px] bg-surface flex flex-col">
+        <main className="flex-1 min-h-0">
+          <div className="h-full border border-border rounded-[12px] bg-surface flex flex-col overflow-hidden">
             {selectedConversation ? (
               <ChatPanel
                 owner_id={currentUserId ?? undefined}
