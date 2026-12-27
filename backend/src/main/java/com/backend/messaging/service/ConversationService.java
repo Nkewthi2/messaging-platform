@@ -14,16 +14,19 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.conversation.CreateConversationRequest;
 import com.backend.messaging.mapper.ConversationMapper;
 import com.backend.messaging.model.Conversation;
 import com.backend.messaging.model.ConversationMember;
+import com.backend.messaging.model.ConversationMemberId;
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
@@ -77,50 +80,83 @@ public class ConversationService {
                 ? request.getType().toUpperCase()
                 : (uniqueOtherIds.size() == 1 ? "PRIVATE" : "GROUP");
 
-        // If PRIVATE conversation between two users, compute private_key and avoid duplicates
+        // Validate member count & reject duplicate PRIVATE (1-1) conversations
+        // GROUP conversations require at least 3 total members (creator + >= 2 others) and may share members
         String privateKey = null;
-        if ("PRIVATE".equalsIgnoreCase(type) && uniqueOtherIds.size() == 1) {
+        if ("PRIVATE".equalsIgnoreCase(type)) {
+            if (uniqueOtherIds.size() != 1) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Đoạn chat 1-1 phải có đúng 2 thành viên."
+                );
+            }
             Long otherId = uniqueOtherIds.iterator().next();
             Long ownerId = user.getId();
             Long a = Math.min(ownerId, otherId);
             Long b = Math.max(ownerId, otherId);
             privateKey = a + ":" + b;
-            var existing = conversationRepository.findByPrivateKey(privateKey);
-            if (existing.isPresent()) {
-                Conversation existingConv = existing.get();
-                Message lastMsg = existingConv.getLastMessageId() != null
-                        ? messageRepository.findById(existingConv.getLastMessageId()).orElse(null)
-                        : null;
-                return ConversationMapper.toDto(existingConv, lastMsg);
+            if (conversationRepository.findByPrivateKey(privateKey).isPresent()) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Đoạn chat này đã tồn tại."
+                );
+            }
+        } else if ("GROUP".equalsIgnoreCase(type)) {
+            if (uniqueOtherIds.size() < 2) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Nhóm cần có ít nhất 3 thành viên."
+                );
+            }
+        }
+
+        User ownerUser = userRepository.findById(user.getId())
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + user.getId()));
+
+        List<User> otherUsers = uniqueOtherIds.stream()
+                .map(memberId -> userRepository.findById(memberId)
+                        .orElseThrow(() -> new IllegalArgumentException("User not found: " + memberId)))
+                .toList();
+
+        String conversationName = request.getName() != null ? request.getName().trim() : "";
+        if ("GROUP".equalsIgnoreCase(type) && conversationName.isEmpty()) {
+            List<String> allMemberNames = new java.util.ArrayList<>();
+            allMemberNames.add(effectiveName(ownerUser));
+            for (User memberUser : otherUsers) {
+                allMemberNames.add(effectiveName(memberUser));
+            }
+            conversationName = String.join(", ", allMemberNames);
+            if (conversationName.length() > 100) {
+                conversationName = conversationName.substring(0, 97) + "...";
             }
         }
 
         Conversation conversation = Conversation.builder()
-                .name(request.getName())
+                .name(conversationName.isEmpty() ? null : conversationName)
                 .type(type)
                 .privateKey(privateKey)
                 .createdAt(LocalDateTime.now())
                 .build();
 
-        conversationRepository.save(conversation);
+        conversation = conversationRepository.save(conversation);
 
         ConversationMember owner = ConversationMember.builder()
+                .id(new ConversationMemberId(conversation.getId(), ownerUser.getId()))
                 .conversation(conversation)
-                .user(user)
+                .user(ownerUser)
                 .role("OWNER")
                 .build();
-        memberRepository.save(owner);
-        conversation.getMembers().add(owner);
+        ConversationMember savedOwner = memberRepository.save(owner);
+        conversation.getMembers().add(savedOwner);
 
-        for (Long memberId : uniqueOtherIds) {
-            User memberUser = userRepository.findById(memberId)
-                    .orElseThrow(() -> new IllegalArgumentException("User not found: " + memberId));
+        for (User memberUser : otherUsers) {
             ConversationMember member = ConversationMember.builder()
+                    .id(new ConversationMemberId(conversation.getId(), memberUser.getId()))
                     .conversation(conversation)
                     .user(memberUser)
                     .build();
-            memberRepository.save(member);
-            conversation.getMembers().add(member);
+            ConversationMember savedMember = memberRepository.save(member);
+            conversation.getMembers().add(savedMember);
         }
 
         ConversationDto dto = ConversationMapper.toDto(conversation);
@@ -168,6 +204,58 @@ public class ConversationService {
                 .map(c -> ConversationMapper.toDto(c, lastMessageById.get(c.getLastMessageId())))
                 .sorted(Comparator.comparing(this::sortInstant).reversed())
                 .toList();
+    }
+
+    @Transactional
+    public ConversationDto rename(Long conversationId, String newName) {
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+        if (user == null) {
+            throw new AccessDeniedException("Unauthenticated");
+        }
+        if (conversationId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation ID is required");
+        }
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, user.getId())) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        String trimmed = newName == null ? "" : newName.trim();
+        if (trimmed.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation name cannot be empty");
+        }
+        if (trimmed.length() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation name must be at most 100 characters");
+        }
+
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
+
+        conversation.setName(trimmed);
+        conversation = conversationRepository.save(conversation);
+
+        Message lastMsg = conversation.getLastMessageId() != null
+                ? messageRepository.findById(conversation.getLastMessageId()).orElse(null)
+                : null;
+        ConversationDto dto = ConversationMapper.toDto(conversation, lastMsg);
+
+        List<Long> memberUserIds = memberRepository.findUserIdsByConversationId(conversationId);
+        for (Long memberUserId : memberUserIds) {
+            messagingTemplate.convertAndSend(
+                    "/topic/users/" + memberUserId + "/conversations",
+                    dto
+            );
+        }
+
+        return dto;
+    }
+
+    private String effectiveName(User user) {
+        return (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+                ? user.getDisplayName().trim()
+                : user.getUsername();
     }
 
     private Instant sortInstant(ConversationDto dto) {

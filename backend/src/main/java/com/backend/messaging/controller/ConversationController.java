@@ -4,13 +4,16 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.backend.messaging.dto.conversation.CreateConversationRequest;
 import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.conversation.RenameConversationRequest;
 import com.backend.messaging.service.ConversationService;
 
 @RestController
@@ -26,5 +29,13 @@ public class ConversationController {
     @GetMapping
     public List<ConversationDto> getAll() {
         return conversationService.getAll();
+    }
+
+    @PutMapping("/{conversationId}/name")
+    public ConversationDto rename(
+            @PathVariable Long conversationId,
+            @RequestBody RenameConversationRequest request
+    ) {
+        return conversationService.rename(conversationId, request != null ? request.getName() : null);
     }
 }
