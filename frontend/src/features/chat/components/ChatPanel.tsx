@@ -6,7 +6,7 @@ import {
   createConversation,
   renameConversation,
 } from "../services/conversation.service";
-import { Check, Pencil, RotateCcw, Send, X } from "lucide-react";
+import { ArrowLeft, Check, Pencil, RotateCcw, Send, X } from "lucide-react";
 import type { Conversation } from "../types/Conversation";
 import type { ConversationType } from "../types/ConversationResponse";
 import type { Message } from "../types/Message";
@@ -15,6 +15,7 @@ import UserAvatar from "../../../components/UserAvatar";
 type Props = {
   owner_id?: number;
   conversation: Conversation;
+  onBack?: () => void;
   onConversationRenamed?: (conversation: Conversation) => void;
   onDraftPromoted?: (conversation: Conversation) => void;
 };
@@ -29,6 +30,7 @@ const formatTime = (iso?: string) => {
 export default function ChatPanel({
   owner_id,
   conversation,
+  onBack,
   onConversationRenamed,
   onDraftPromoted,
 }: Props) {
@@ -228,7 +230,18 @@ export default function ChatPanel({
 
   return (
     <div className="flex flex-col h-full">
-      <div className="p-4 border-b border-border flex items-center justify-between gap-2">
+      <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between gap-2">
+        {onBack && !isRenaming && (
+          <button
+            type="button"
+            onClick={onBack}
+            title="Quay lại danh sách"
+            aria-label="Quay lại danh sách"
+            className="md:hidden p-1.5 -ml-1 rounded-md text-text hover:bg-background transition-colors flex-none"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        )}
         {isRenaming ? (
           <div className="flex-1 flex flex-col gap-1">
             <div className="flex items-center gap-2">
@@ -282,7 +295,7 @@ export default function ChatPanel({
           </div>
         ) : (
           <>
-            <div className="text-text font-semibold truncate">
+            <div className="flex-1 min-w-0 text-text font-semibold truncate">
               {title ?? t("chat.title")}
             </div>
             <button
@@ -330,7 +343,7 @@ export default function ChatPanel({
                 }`}
               >
                 <div
-                  className={`group max-w-[72%] flex flex-col ${
+                  className={`group max-w-[85%] sm:max-w-[72%] flex flex-col ${
                     isOwner ? "items-end" : "items-start"
                   }`}
                 >
@@ -457,7 +470,7 @@ export default function ChatPanel({
                 handleSend();
               }
             }}
-            className="w-full px-3 py-2 rounded-md border border-border bg-surface text-text placeholder:text-muted-text outline-none"
+            className="w-full px-3 py-2 rounded-md border border-border bg-surface text-text placeholder:text-muted-text text-base sm:text-sm outline-none"
           />
           {message.trim() && (
             <button

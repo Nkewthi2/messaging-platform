@@ -48,25 +48,26 @@
 	}
 
 	.dark {
-	--text: #f8fafc;
-	--background: #0f172a;
-	--background-click: #334155;
-	--surface: #1e293b;
-	--header: #1e293b;
+	/* Facebook / Messenger inspired dark palette */
+	--text: #e4e6eb;
+	--background: #18191a;
+	--background-click: #3a3b3c;
+	--surface: #242526;
+	--header: #242526;
 
-	--primary: #3b82f6;
-	--accent: #60a5fa;
+	--primary: #2e89ff;
+	--accent: #4599ff;
 
-	--secondary: #334155;
+	--secondary: #3a3b3c;
 
 	--primary-text: #ffffff;
-	--muted-text: #cbd5e1;
-	--border: #475569;
+	--muted-text: #b0b3b8;
+	--border: #3e4042;
 
-	--shadow-soft: 0 12px 28px rgba(0, 0, 0, 0.4);
+	--shadow-soft: 0 12px 28px rgba(0, 0, 0, 0.5);
 
-		/* slightly lighter overlay for dark surfaces */
-		--surface-hover: rgba(255,255,255,0.06);
+		/* subtle light overlay for dark surfaces */
+		--surface-hover: rgba(255, 255, 255, 0.08);
 	}
 
 	body {

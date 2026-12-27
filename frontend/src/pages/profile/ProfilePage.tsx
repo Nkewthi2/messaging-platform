@@ -107,10 +107,10 @@ export default function ProfilePage() {
     <div className="min-h-screen flex flex-col bg-background text-text">
       <Header />
 
-      <div className="flex-1 flex items-start justify-center py-10 px-4">
-        <div className="w-full max-w-lg rounded-2xl bg-surface border border-border p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-2xl font-bold text-text">{t("nav.profile")}</h1>
+      <div className="flex-1 flex items-start justify-center py-5 sm:py-10 px-3 sm:px-4">
+        <div className="w-full max-w-lg rounded-2xl bg-surface border border-border p-4 sm:p-6 shadow-sm">
+          <div className="flex items-center justify-between gap-2 mb-5 sm:mb-6">
+            <h1 className="text-xl sm:text-2xl font-bold text-text truncate">{t("nav.profile")}</h1>
             <button
               type="button"
               onClick={() => navigate("/")}

@@ -121,33 +121,34 @@ export default function Header() {
   }
 
   return (
-    <div className="w-full bg-header border-b border-border">
-      <div className="flex items-center justify-between gap-3 w-full px-6 py-2.5">
-        <div className="flex items-center gap-2">
+    <div className="w-full bg-header border-b border-border flex-none">
+      <div className="flex items-center justify-between gap-2 sm:gap-3 w-full px-3 sm:px-6 py-2 sm:py-2.5">
+        <div className="flex items-center gap-2 min-w-0">
           {token ? (
             <button
               type="button"
               onClick={() => navigate('/')}
+              aria-label={t('nav.chat')}
               className="flex items-center gap-2 text-text font-semibold hover:text-primary transition-colors"
             >
-              <MessageSquare className="w-5 h-5 text-primary" />
-              <span>{t('nav.chat')}</span>
+              <MessageSquare className="w-5 h-5 text-primary flex-none" />
+              <span className="hidden sm:inline truncate">{t('nav.chat')}</span>
             </button>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3">
           <div className="select-wrapper">
             <select
               value={locale}
               onChange={(e) => handleLocaleChange(e.target.value as Locale)}
-              className="p-2 pr-8 rounded bg-surface text-text border border-border text-sm"
+              className="px-2 py-1.5 pr-7 sm:p-2 sm:pr-8 rounded bg-surface text-text border border-border text-xs sm:text-sm"
             >
               <option value="vi" className="bg-surface text-text">Tiếng Việt</option>
               <option value="en" className="bg-surface text-text">English</option>
             </select>
             <span className="arrow text-muted-text" aria-hidden>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </span>
@@ -157,7 +158,7 @@ export default function Header() {
             <select
               value={theme}
               onChange={(e) => handleThemeChange(e.target.value as ThemeName)}
-              className="p-2 pr-8 rounded bg-surface text-text border border-border text-sm"
+              className="px-2 py-1.5 pr-7 sm:p-2 sm:pr-8 rounded bg-surface text-text border border-border text-xs sm:text-sm"
             >
               {(['white','black'] as ThemeName[]).map((k) => (
                 <option key={k} value={k} className="bg-surface text-text">
@@ -166,7 +167,7 @@ export default function Header() {
               ))}
             </select>
             <span className="arrow text-muted-text" aria-hidden>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </span>
@@ -179,7 +180,7 @@ export default function Header() {
                 onClick={() => setMenuOpen((prev) => !prev)}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                className="flex items-center gap-2 p-1 pr-2.5 rounded-full bg-surface border border-border hover:bg-background transition-colors"
+                className="flex items-center gap-2 p-0.5 sm:p-1 sm:pr-2.5 rounded-full bg-surface border border-border hover:bg-background transition-colors"
               >
                 <UserAvatar
                   src={user?.avatar}
