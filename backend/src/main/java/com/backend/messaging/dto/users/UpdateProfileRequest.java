@@ -10,7 +10,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class UpdateProfileRequest {
+    private String displayName;
     private String avatar;
-    private String currentPassword;
-    private String newPassword;
 }

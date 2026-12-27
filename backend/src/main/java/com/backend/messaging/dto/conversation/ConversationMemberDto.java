@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 public class ConversationMemberDto {
     private Long userId;
     private String username;
+    private String displayName;
     private String avatar;
     private String role;
     private LocalDateTime joinedAt;

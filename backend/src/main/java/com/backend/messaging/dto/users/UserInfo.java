@@ -14,6 +14,7 @@ import lombok.NoArgsConstructor;
 public class UserInfo {
    private Long id;
    private String username;
+   private String displayName;
    private String avatar;
    private LocalDateTime createdAt;
 }

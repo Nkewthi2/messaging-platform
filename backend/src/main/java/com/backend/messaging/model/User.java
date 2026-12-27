@@ -33,6 +33,9 @@ public class User implements UserDetails{
     
     @Column(length = 50, unique = true, nullable = false)
     private String username;
+
+    @Column(name = "display_name", length = 100)
+    private String displayName;
     
     @Column(nullable = false)
     private String password;
@@ -61,6 +64,9 @@ public class User implements UserDetails{
         }
         if (role == null) {
             role = "USER";
+        }
+        if (displayName == null || displayName.isBlank()) {
+            displayName = username;
         }
     }
 }
