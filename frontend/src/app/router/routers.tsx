@@ -3,6 +3,7 @@ import RegisterPage from "../../pages/auth/RegisterPage";
 import NotFoundPage from "../../pages/not-found/NotFoundPage";
 import ChatPage from "../../pages/chat/ChatPage";
 import ProtectedRoute from "../router/ProtectedRoute";
+import PublicRoute from "../router/PublicRoute";
 
 export const routes = [
   {
@@ -15,11 +16,19 @@ export const routes = [
   },
   {
     path: "/login",
-    element: <LoginPage />,
+    element: (
+      <PublicRoute>
+        <LoginPage />
+      </PublicRoute>
+    ),
   },
   {
     path: "/register",
-    element: <RegisterPage />,
+    element: (
+      <PublicRoute>
+        <RegisterPage />
+      </PublicRoute>
+    ),
   },
   {
     path: "*",
