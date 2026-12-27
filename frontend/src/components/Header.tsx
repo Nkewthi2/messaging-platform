@@ -49,7 +49,7 @@ export default function Header() {
     } finally {
       websocketService.disconnect()
       setToken(null)
-      navigate('/login')
+      navigate('/login', { replace: true })
     }
   }
 

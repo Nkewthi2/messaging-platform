@@ -1,0 +1,16 @@
+import { Navigate } from "react-router-dom";
+import { useAuthStore } from "../../features/auth/auth.store";
+
+export default function PublicRoute({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const token = useAuthStore((s) => s.token);
+
+  if (token) {
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+}

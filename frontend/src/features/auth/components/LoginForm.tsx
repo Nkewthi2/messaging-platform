@@ -41,7 +41,7 @@ export default function LoginForm() {
       const token = (response && (response.token || response.accessToken || response.access_token)) ?? null
       if (token) {
         setToken(token)
-        navigate('/')
+        navigate('/', { replace: true })
         return
       }
       setError(t('common.error'))
