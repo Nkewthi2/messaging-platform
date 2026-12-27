@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { sendMessage } from "../services/chat.service";
@@ -10,6 +10,13 @@ type Props = {
   conversationId?: string;
 };
 
+const formatTime = (iso?: string) => {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+
 export default function ChatPanel({
   owner_id,
   title,
@@ -17,18 +24,27 @@ export default function ChatPanel({
 }: Props) {
   const messages = useChatMessages(conversationId);
   const [message, setMessage] = useState("");
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, conversationId]);
+
   const handleSend = () => {
-    if (!message.trim() || !conversationId || !owner_id) {
+    const trimmed = message.trim();
+    if (!trimmed || !conversationId || !owner_id) {
       return;
     }
-  sendMessage({
-    conversationId: Number(conversationId),
-    senderId: owner_id,
-    text: message,
-  });
+
+    sendMessage({
+      conversationId: Number(conversationId),
+      senderId: owner_id,
+      text: trimmed,
+    });
 
     setMessage("");
   };
+
   return (
     <div className="flex flex-col h-full">
       <div className="p-4 border-b border-border text-text font-semibold">
@@ -36,35 +52,54 @@ export default function ChatPanel({
       </div>
 
       <div className="flex-1 p-3 overflow-auto">
-        {messages?.map((m) => {
-          const isOwner = m.senderId === owner_id;
-          return (
-            <div
-              key={m.id}
-              className={`flex mb-3 ${
-                isOwner ? "justify-end" : "justify-start"
-              }`}
-            >
-              {!isOwner && (
-                <img
-                  src={`https://i.pravatar.cc/40?u=${m.senderId}`}
-                  alt="avatar"
-                  className="w-8 h-8 rounded-full object-cover mr-2 self-end"
-                />
-              )}
-
+        {messages.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-muted-text">
+            {t("chat.empty")}
+          </div>
+        ) : (
+          messages.map((m) => {
+            const isOwner = m.senderId === owner_id;
+            const timeLabel = formatTime(m.createdAt);
+            return (
               <div
-                className={`max-w-[70%] px-4 py-2 rounded-2xl break-words ${
-                  isOwner
-                    ? "bg-blue-500 text-white"
-                    : "bg-gray-200 text-black"
+                key={m.id}
+                className={`flex mb-3 ${
+                  isOwner ? "justify-end" : "justify-start"
                 }`}
               >
-                {m.text}
+                {!isOwner && (
+                  <img
+                    src={`https://i.pravatar.cc/40?u=${m.senderId}`}
+                    alt="avatar"
+                    className="w-8 h-8 rounded-full object-cover mr-2 self-end"
+                  />
+                )}
+
+                <div className="max-w-[70%] flex flex-col">
+                  <div
+                    className={`px-4 py-2 rounded-2xl break-words ${
+                      isOwner
+                        ? "bg-primary text-primary-text"
+                        : "bg-background-click text-text"
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                  {timeLabel && (
+                    <span
+                      className={`text-xs text-muted-text mt-1 ${
+                        isOwner ? "text-right" : "text-left"
+                      }`}
+                    >
+                      {timeLabel}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
+        <div ref={bottomRef} />
       </div>
 
       <div className="flex p-3 border-t border-border gap-2">
@@ -74,19 +109,19 @@ export default function ChatPanel({
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
+              e.preventDefault();
               handleSend();
             }
           }}
-          className="w-full p-1 rounded-md border border-border outline-none"
+          className="w-full px-3 py-2 rounded-md border border-border bg-surface text-text placeholder:text-muted-text outline-none"
         />
-        {message.trim() &&  (
+        {message.trim() && (
           <button
+            type="button"
             disabled={!message.trim()}
-            onClick={() => {handleSend()}}
-            className="
-              p-2 rounded-full
-              transition-colors
-            "
+            onClick={handleSend}
+            aria-label={t("chat.send")}
+            className="p-2 rounded-full transition-colors"
           >
             <Send size={20} className="text-primary" />
           </button>
