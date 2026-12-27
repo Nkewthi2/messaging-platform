@@ -15,5 +15,7 @@ export const mapMessage = (
     message.blocks.find(
       b => b.type === "TEXT"
     )?.text ?? "",
-  createdAt: message.createdAt
+  createdAt: message.createdAt,
+  status: "sent",
+  seenByUserIds: message.seenByUserIds ?? [],
 });

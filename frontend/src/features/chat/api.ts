@@ -27,6 +27,16 @@ export const createConversationApi = async (
   return response.data;
 };
 
+export const renameConversationApi = async (
+  conversationId: number,
+  name: string
+): Promise<ConversationReponse> => {
+  const response = await api.put(`/conversation/${conversationId}/name`, {
+    name,
+  });
+  return response.data;
+};
+
 export const searchUsersApi = async (
   query: string
 ): Promise<UserSearchResult[]> => {
@@ -38,5 +48,24 @@ export const searchUsersApi = async (
 
 export const conversation_chat = async (conversationId: string) => {
   const response = await api.get(`/conversations/${conversationId}/messages`);
+  return response.data;
+};
+
+export const sendMessageApi = async (
+  conversationId: number,
+  payload: {
+    blocks: Array<{ type: "TEXT"; text: string }>;
+    replyTo?: string | null;
+  }
+) => {
+  const response = await api.post(
+    `/conversations/${conversationId}/messages`,
+    payload
+  );
+  return response.data;
+};
+
+export const markConversationReadApi = async (conversationId: number) => {
+  const response = await api.post(`/conversations/${conversationId}/messages/read`);
   return response.data;
 };

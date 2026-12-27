@@ -1,6 +1,7 @@
 import {
   conversations,
   createConversationApi,
+  renameConversationApi,
   searchUsersApi,
   type CreateConversationPayload,
   type UserSearchResult,
@@ -20,6 +21,15 @@ export const createConversation = async (
   currentUserId?: number | null
 ): Promise<Conversation> => {
   const response = await createConversationApi(payload);
+  return mapConversation(response, currentUserId);
+};
+
+export const renameConversation = async (
+  conversationId: number,
+  name: string,
+  currentUserId?: number | null
+): Promise<Conversation> => {
+  const response = await renameConversationApi(conversationId, name);
   return mapConversation(response, currentUserId);
 };
 
