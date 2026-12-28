@@ -22,6 +22,9 @@ public class UserService {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private JwtUserCacheService jwtUserCacheService;
+
     public UserInfo getMe() {
         User currentUser = (User) SecurityContextHolder
                 .getContext()
@@ -57,6 +60,7 @@ public class UserService {
         }
 
         User saved = userRepository.save(user);
+        jwtUserCacheService.evict(saved.getUsername());
         return toUserInfo(saved);
     }
 
