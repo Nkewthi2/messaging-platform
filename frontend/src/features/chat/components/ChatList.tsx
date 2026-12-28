@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { t } from "../../../i18n";
 import { AlertCircle, Plus, RotateCcw, Search } from "lucide-react";
 import { useConversation } from "../hooks/useConversaton";
+import { usePresence } from "../hooks/usePresence";
 import type { Conversation } from "../types/Conversation";
 import NewConversationModal from "./NewConversationModal";
 import UserAvatar from "../../../components/UserAvatar";
@@ -38,6 +39,20 @@ export default function ChatList({
   } = useConversation(currentUserId, refreshKey);
   const [searchQuery, setSearchQuery] = useState("");
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+
+  const peerUserIds = useMemo(() => {
+    const ids: number[] = [];
+    for (const c of conversations) {
+      for (const m of c.members ?? []) {
+        if (currentUserId == null || Number(m.userId) !== Number(currentUserId)) {
+          ids.push(Number(m.userId));
+        }
+      }
+    }
+    return ids;
+  }, [conversations, currentUserId]);
+
+  const presenceByUserId = usePresence(peerUserIds);
 
   useEffect(() => {
     if (!selectedConversation) return;
@@ -152,6 +167,15 @@ export default function ChatList({
               ? `Message #${c.lastMessageId}`
               : t("chat.start");
 
+            const otherMembers = (c.members ?? []).filter(
+              (m) =>
+                currentUserId == null ||
+                Number(m.userId) !== Number(currentUserId)
+            );
+            const isOnline = otherMembers.some(
+              (m) => presenceByUserId[Number(m.userId)]?.online
+            );
+
             return (
               <div
                 key={c.id}
@@ -163,11 +187,20 @@ export default function ChatList({
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <UserAvatar
-                    src={c.avatar}
-                    name={c.name}
-                    sizeClassName="w-10 h-10"
-                  />
+                  <div className="relative flex-none">
+                    <UserAvatar
+                      src={c.avatar}
+                      name={c.name}
+                      sizeClassName="w-10 h-10"
+                    />
+                    {isOnline && (
+                      <span
+                        title={t("status.online")}
+                        aria-label={t("status.online")}
+                        className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface"
+                      />
+                    )}
+                  </div>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">

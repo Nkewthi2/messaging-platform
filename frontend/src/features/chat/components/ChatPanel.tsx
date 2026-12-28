@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
+import { usePresence } from "../hooks/usePresence";
 import { sendMessage, sendTypingStatus } from "../services/chat.service";
 import {
   createConversation,
@@ -67,6 +68,26 @@ const formatTime = (iso?: string) => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+};
+
+const formatLastSeen = (iso?: string | null) => {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const isSameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (isSameDay) {
+    return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  return date.toLocaleDateString([], {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 };
 
 export default function ChatPanel({
@@ -370,6 +391,23 @@ export default function ChatPanel({
 
   const isGroupChat = members.length > 2;
 
+  const otherMemberIds = useMemo(
+    () =>
+      members
+        .filter((m) => owner_id == null || Number(m.userId) !== Number(owner_id))
+        .map((m) => Number(m.userId)),
+    [members, owner_id]
+  );
+  const presenceByUserId = usePresence(otherMemberIds);
+
+  const onlineOtherCount = otherMemberIds.filter(
+    (id) => presenceByUserId[id]?.online
+  ).length;
+  const privatePeerPresence =
+    !isGroupChat && otherMemberIds.length === 1
+      ? presenceByUserId[otherMemberIds[0]]
+      : undefined;
+
   return (
     <div className="flex flex-col h-full">
       <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between gap-2">
@@ -437,8 +475,37 @@ export default function ChatPanel({
           </div>
         ) : (
           <>
-            <div className="flex-1 min-w-0 text-text font-semibold truncate">
-              {title ?? t("chat.title")}
+            <div className="flex-1 min-w-0">
+              <div className="text-text font-semibold truncate">
+                {title ?? t("chat.title")}
+              </div>
+              {!isDraft && (
+                <div className="flex items-center gap-1.5 text-xs text-muted-text mt-0.5">
+                  {isGroupChat ? (
+                    onlineOtherCount > 0 ? (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 flex-none" />
+                        <span>
+                          {onlineOtherCount} {t("status.online").toLowerCase()}
+                        </span>
+                      </>
+                    ) : null
+                  ) : privatePeerPresence?.online ? (
+                    <>
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 flex-none" />
+                      <span>{t("status.online")}</span>
+                    </>
+                  ) : privatePeerPresence?.lastSeen ? (
+                    <span>
+                      {t("status.lastSeen", {
+                        time: formatLastSeen(privatePeerPresence.lastSeen),
+                      })}
+                    </span>
+                  ) : otherMemberIds.length === 1 ? (
+                    <span>{t("status.offline")}</span>
+                  ) : null}
+                </div>
+              )}
             </div>
             <button
               type="button"
