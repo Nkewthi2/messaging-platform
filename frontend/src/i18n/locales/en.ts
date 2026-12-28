@@ -50,7 +50,7 @@ export const en = {
   "chat.connectionError": "Unable to connect to the server. It may still be starting up.",
   "contact.add": "Add contact",
   "contact.invite": "Invite",
-  "status.online": "Online",
+  "status.online": "Active now",
   "status.offline": "Offline",
   "status.lastSeen": "Last seen {time}",
   "status.away": "Away",

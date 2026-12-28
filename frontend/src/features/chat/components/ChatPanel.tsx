@@ -407,6 +407,9 @@ export default function ChatPanel({
     !isGroupChat && otherMemberIds.length === 1
       ? presenceByUserId[otherMemberIds[0]]
       : undefined;
+  const isHeaderOnline = isGroupChat
+    ? onlineOtherCount > 0
+    : Boolean(privatePeerPresence?.online);
 
   return (
     <div className="flex flex-col h-full">
@@ -475,37 +478,43 @@ export default function ChatPanel({
           </div>
         ) : (
           <>
-            <div className="flex-1 min-w-0">
-              <div className="text-text font-semibold truncate">
-                {title ?? t("chat.title")}
+            <div className="flex-1 min-w-0 flex items-center gap-3">
+              <div className="relative flex-none">
+                <UserAvatar
+                  src={conversation.avatar}
+                  name={title}
+                  sizeClassName="w-10 h-10"
+                />
+                {!isDraft && isHeaderOnline && (
+                  <span
+                    title={t("status.online")}
+                    aria-label={t("status.online")}
+                    className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface"
+                  />
+                )}
               </div>
-              {!isDraft && (
-                <div className="flex items-center gap-1.5 text-xs text-muted-text mt-0.5">
-                  {isGroupChat ? (
-                    onlineOtherCount > 0 ? (
-                      <>
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 flex-none" />
-                        <span>
-                          {onlineOtherCount} {t("status.online").toLowerCase()}
-                        </span>
-                      </>
-                    ) : null
-                  ) : privatePeerPresence?.online ? (
-                    <>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 flex-none" />
-                      <span>{t("status.online")}</span>
-                    </>
-                  ) : privatePeerPresence?.lastSeen ? (
-                    <span>
-                      {t("status.lastSeen", {
-                        time: formatLastSeen(privatePeerPresence.lastSeen),
-                      })}
-                    </span>
-                  ) : otherMemberIds.length === 1 ? (
-                    <span>{t("status.offline")}</span>
-                  ) : null}
+              <div className="min-w-0 flex-1">
+                <div className="text-text font-semibold text-[15px] leading-tight truncate">
+                  {title ?? t("chat.title")}
                 </div>
-              )}
+                {!isDraft && (
+                  <div className="text-xs text-muted-text leading-tight mt-0.5 truncate">
+                    {isGroupChat
+                      ? onlineOtherCount > 0
+                        ? `${onlineOtherCount} ${t("status.online").toLowerCase()}`
+                        : null
+                      : privatePeerPresence?.online
+                      ? t("status.online")
+                      : privatePeerPresence?.lastSeen
+                      ? t("status.lastSeen", {
+                          time: formatLastSeen(privatePeerPresence.lastSeen),
+                        })
+                      : otherMemberIds.length === 1
+                      ? t("status.offline")
+                      : null}
+                  </div>
+                )}
+              </div>
             </div>
             <button
               type="button"
