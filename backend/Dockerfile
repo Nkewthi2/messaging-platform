@@ -29,5 +29,5 @@ ENV SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/messaging
 ENV SPRING_DATASOURCE_USERNAME=postgres
 ENV SPRING_DATASOURCE_PASSWORD=123456
 
-# Run the application (tuned for 512MB free-tier containers)
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
+# Run the application (tuned for 512MB / 0.1 vCPU free-tier containers with fast cold-start)
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-XX:+UseSerialGC", "-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1", "-Dspring.jmx.enabled=false", "-jar", "app.jar"]
