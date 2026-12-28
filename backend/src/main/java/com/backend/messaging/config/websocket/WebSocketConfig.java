@@ -23,6 +23,7 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.service.JwtService;
+import com.backend.messaging.service.JwtUserCacheService;
 import com.backend.messaging.service.TokenBlacklistService;
 
 import lombok.RequiredArgsConstructor;
@@ -39,7 +40,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtService jwtService;
     private final TokenBlacklistService tokenBlacklistService;
-    private final UserDetailsService userDetailsService;
+    private final JwtUserCacheService jwtUserCacheService;
     private final ConversationMemberRepository conversationMemberRepository;
 
     @Value("${app.cors.allowed-origins:http://localhost,http://localhost:5173,http://127.0.0.1:5173}")
@@ -91,8 +92,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                         throw new AccessDeniedException("Invalid token");
                     }
 
-                    UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                    if (!jwtService.isTokenValid(jwt, (User) userDetails)) {
+                    User userDetails = jwtUserCacheService.loadUserByUsername(username);
+                    if (userDetails == null || !jwtService.isTokenValid(jwt, userDetails)) {
                         throw new AccessDeniedException("Invalid or expired token");
                     }
 

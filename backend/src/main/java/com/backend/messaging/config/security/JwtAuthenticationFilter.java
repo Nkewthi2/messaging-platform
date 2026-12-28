@@ -12,6 +12,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.backend.messaging.model.User;
 import com.backend.messaging.service.JwtService;
+import com.backend.messaging.service.JwtUserCacheService;
 import com.backend.messaging.service.TokenBlacklistService;
 
 import io.jsonwebtoken.io.IOException;
@@ -26,7 +27,7 @@ import lombok.RequiredArgsConstructor;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
-    private final UserDetailsService userDetailsService;
+    private final JwtUserCacheService jwtUserCacheService;
     private final TokenBlacklistService tokenBlacklistService;
 
     @Override
@@ -52,8 +53,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String username = jwtService.extractUsername(jwt);
         
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-            if (jwtService.isTokenValid(jwt, (User) userDetails)) {
+            User userDetails = jwtUserCacheService.loadUserByUsername(username);
+            if (userDetails != null && jwtService.isTokenValid(jwt, userDetails)) {
                 UsernamePasswordAuthenticationToken authToken =
                         new UsernamePasswordAuthenticationToken(
                                 userDetails,

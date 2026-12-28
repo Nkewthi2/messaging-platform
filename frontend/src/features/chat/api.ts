@@ -10,6 +10,12 @@ export interface UserSearchResult {
   createdAt?: string;
 }
 
+export interface UserPresence {
+  userId: number;
+  online: boolean;
+  lastSeen: string | null;
+}
+
 export interface CreateConversationPayload {
   type: ConversationType;
   name?: string;
@@ -77,5 +83,15 @@ export const sendMessageApi = async (
 
 export const markConversationReadApi = async (conversationId: number) => {
   const response = await api.post(`/conversations/${conversationId}/messages/read`);
+  return response.data;
+};
+
+export const getUsersPresenceApi = async (
+  ids: number[]
+): Promise<UserPresence[]> => {
+  if (ids.length === 0) return [];
+  const response = await api.get("/users/presence", {
+    params: { ids: ids.join(",") },
+  });
   return response.data;
 };
