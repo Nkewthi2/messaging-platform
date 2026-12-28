@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import Header from "../components/Header";
+import { useLocale } from "../i18n/useLocale";
 
 type Props = {
   children: ReactNode;
 };
 
 export default function AuthLayout({ children }: Props) {
+  useLocale();
   return (
     <div className="min-h-screen bg-background text-text">
       <header className="sticky top-0 z-20 bg-background">

@@ -371,23 +371,14 @@ export default function ChatPanel({
     void dispatchMessage(failedMsg.id, failedMsg.text);
   };
 
-  const hasOwnSendingMessage = messages.some(
-    (m) =>
-      owner_id != null &&
-      Number(m.senderId) === Number(owner_id) &&
-      m.status === "sending"
-  );
-
-  const lastOwnSentMessageId = hasOwnSendingMessage
-    ? undefined
-    : [...messages]
-        .reverse()
-        .find(
-          (m) =>
-            owner_id != null &&
-            Number(m.senderId) === Number(owner_id) &&
-            (m.status ?? "sent") === "sent"
-        )?.id;
+  const latestMessage = messages[messages.length - 1];
+  const lastOwnSentMessageId =
+    latestMessage &&
+    owner_id != null &&
+    Number(latestMessage.senderId) === Number(owner_id) &&
+    (latestMessage.status ?? "sent") === "sent"
+      ? latestMessage.id
+      : undefined;
 
   const isGroupChat = members.length > 2;
 
@@ -536,7 +527,7 @@ export default function ChatPanel({
       <div
         ref={scrollContainerRef}
         onScroll={handleMessagesScroll}
-        className="flex-1 p-3 overflow-auto"
+        className="flex-1 p-3 overflow-y-auto overflow-x-hidden"
       >
         {isLoadingInitial && messages.length === 0 ? (
           <div className="h-full flex items-center justify-center text-muted-text text-sm">
@@ -626,7 +617,7 @@ export default function ChatPanel({
                 }`}
               >
                 <div
-                  className={`max-w-[85%] sm:max-w-[72%] flex flex-col ${
+                  className={`max-w-[85%] sm:max-w-[72%] min-w-0 flex flex-col ${
                     isOwner ? "items-end" : "items-start"
                   }`}
                 >
@@ -640,7 +631,7 @@ export default function ChatPanel({
                     </span>
                   )}
 
-                  <div className="flex items-end gap-2">
+                  <div className="flex items-end gap-2 max-w-full min-w-0">
                     {!isOwner &&
                       (!sameAsNext ? (
                         <UserAvatar
@@ -658,7 +649,7 @@ export default function ChatPanel({
                       onClick={() =>
                         setActiveMessageId((prev) => (prev === m.id ? null : m.id))
                       }
-                      className={`px-3.5 py-2 break-words cursor-pointer transition-opacity ${bubbleRadiusClass} ${
+                      className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-opacity ${bubbleRadiusClass} ${
                         isOwner
                           ? status === "failed"
                             ? "bg-primary text-primary-text opacity-45"

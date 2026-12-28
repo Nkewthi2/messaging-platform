@@ -9,12 +9,27 @@ const dictionaries: Record<Locale, Record<I18nKey, string>> = {
   vi
 }
 
-let currentLocale: Locale = "vi"
+let currentLocale: Locale = (() => {
+  try {
+    const saved = typeof window !== "undefined" ? localStorage.getItem("locale") : null
+    if (saved === "en" || saved === "vi") return saved
+  } catch {
+    // ignore
+  }
+  return "vi"
+})()
 
 export const getLocale = () => currentLocale
 
 export const setLocale = (locale: Locale) => {
   currentLocale = locale
+  try {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("locale", locale)
+    }
+  } catch {
+    // ignore
+  }
   i18nEvent.dispatchEvent(new Event("localechange"))
 }
 

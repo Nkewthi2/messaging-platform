@@ -7,6 +7,7 @@ import UserAvatar from "../../components/UserAvatar";
 import { api } from "../../services/api/client";
 import { useAuthStore } from "../../features/auth/auth.store";
 import { t } from "../../i18n";
+import { useLocale } from "../../i18n/useLocale";
 
 type UserProfile = {
   id: number;
@@ -18,6 +19,7 @@ type UserProfile = {
 };
 
 export default function ProfilePage() {
+  useLocale();
   const navigate = useNavigate();
   const setToken = useAuthStore((s) => s.setToken);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
