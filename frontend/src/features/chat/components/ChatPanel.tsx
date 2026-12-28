@@ -350,14 +350,23 @@ export default function ChatPanel({
     void dispatchMessage(failedMsg.id, failedMsg.text);
   };
 
-  const lastOwnSentMessageId = [...messages]
-    .reverse()
-    .find(
-      (m) =>
-        owner_id != null &&
-        Number(m.senderId) === Number(owner_id) &&
-        (m.status ?? "sent") === "sent"
-    )?.id;
+  const hasOwnSendingMessage = messages.some(
+    (m) =>
+      owner_id != null &&
+      Number(m.senderId) === Number(owner_id) &&
+      m.status === "sending"
+  );
+
+  const lastOwnSentMessageId = hasOwnSendingMessage
+    ? undefined
+    : [...messages]
+        .reverse()
+        .find(
+          (m) =>
+            owner_id != null &&
+            Number(m.senderId) === Number(owner_id) &&
+            (m.status ?? "sent") === "sent"
+        )?.id;
 
   const isGroupChat = members.length > 2;
 
@@ -573,12 +582,10 @@ export default function ChatPanel({
                       onClick={() =>
                         setActiveMessageId((prev) => (prev === m.id ? null : m.id))
                       }
-                      className={`px-3.5 py-2 break-words cursor-pointer ${bubbleRadiusClass} ${
+                      className={`px-3.5 py-2 break-words cursor-pointer transition-opacity ${bubbleRadiusClass} ${
                         isOwner
                           ? status === "failed"
-                            ? "bg-red-500/85 text-white"
-                            : status === "sending"
-                            ? "bg-primary/70 text-primary-text"
+                            ? "bg-primary text-primary-text opacity-45"
                             : "bg-primary text-primary-text"
                           : "bg-background-click text-text"
                       }`}
@@ -597,18 +604,13 @@ export default function ChatPanel({
                     </span>
                   )}
 
-                  {(status === "sending" ||
-                    status === "failed" ||
+                  {(status === "failed" ||
                     (status === "sent" && isLastOwnSent)) && (
                     <div
                       className={`flex items-center gap-2 mt-1 text-xs ${
                         isOwner ? "justify-end" : "justify-start ml-10"
                       }`}
                     >
-                      {status === "sending" && (
-                        <span className="text-muted-text">Đang gửi...</span>
-                      )}
-
                       {status === "failed" && (
                         <>
                           <span className="text-red-500">{t("chat.failed")}</span>

@@ -37,6 +37,7 @@ export const vi = {
   "chat.typing": "Đang gõ...",
   "chat.seen": "Đã xem",
   "chat.delivered": "Đã gửi",
+  "chat.sending": "Đang gửi",
   "chat.failed": "Gửi thất bại",
   "chat.retry": "Thử lại",
   "chat.empty": "Chưa có tin nhắn",

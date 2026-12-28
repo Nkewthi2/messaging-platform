@@ -61,6 +61,18 @@ export const useChatMessages = (
       if (incoming.id && prev.some((item) => item.id === incoming.id)) {
         return prev;
       }
+      const optimisticIdx = prev.findIndex(
+        (item) =>
+          item.status === "sending" &&
+          item.id.startsWith("temp-") &&
+          Number(item.senderId) === Number(incoming.senderId) &&
+          item.text === incoming.text
+      );
+      if (optimisticIdx !== -1) {
+        const next = [...prev];
+        next[optimisticIdx] = incoming;
+        return next;
+      }
       return [...prev, incoming];
     });
   }, []);
