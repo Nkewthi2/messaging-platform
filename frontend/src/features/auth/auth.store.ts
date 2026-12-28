@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { setAuthToken } from "../../services/api/client";
+import { setAuthToken, setUnauthorizedHandler } from "../../services/api/client";
 
 type AuthStore = {
   token: string | null;
@@ -35,3 +35,9 @@ export const useAuthStore = create<AuthStore>((set) => ({
     set({ token });
   },
 }));
+
+setUnauthorizedHandler(() => {
+  if (useAuthStore.getState().token) {
+    useAuthStore.getState().setToken(null);
+  }
+});
