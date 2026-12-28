@@ -1,5 +1,6 @@
 import { api } from "../../services/api/client";
 import type { ConversationReponse, ConversationType } from "./types/ConversationResponse";
+import type { MessagePageResponse, MessageResponse } from "./types/MessageResponse";
 
 export interface UserSearchResult {
   id: number;
@@ -46,8 +47,17 @@ export const searchUsersApi = async (
   return response.data;
 };
 
-export const conversation_chat = async (conversationId: string) => {
-  const response = await api.get(`/conversations/${conversationId}/messages`);
+export const conversation_chat = async (
+  conversationId: string,
+  options?: { before?: string; limit?: number }
+): Promise<MessagePageResponse | MessageResponse[]> => {
+  const params: Record<string, string | number> = {};
+  if (options?.before) params.before = options.before;
+  if (options?.limit) params.limit = options.limit;
+
+  const response = await api.get(`/conversations/${conversationId}/messages`, {
+    params,
+  });
   return response.data;
 };
 
