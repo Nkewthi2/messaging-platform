@@ -1,0 +1,192 @@
+package com.backend.messaging.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.access.AccessDeniedException;
+
+import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.message.MessageDto;
+import com.backend.messaging.dto.message.MessagePageDto;
+import com.backend.messaging.dto.message.MessageReadEvent;
+import com.backend.messaging.dto.message.SendMessageRequest;
+import com.backend.messaging.model.Conversation;
+import com.backend.messaging.model.Message;
+import com.backend.messaging.model.MessageBlock;
+import com.backend.messaging.model.MessageBlockType;
+import com.backend.messaging.model.MessageReceipt;
+import com.backend.messaging.model.MessageReceiptId;
+import com.backend.messaging.model.User;
+import com.backend.messaging.repository.ConversationMemberRepository;
+import com.backend.messaging.repository.ConversationRepository;
+import com.backend.messaging.repository.MessageReceiptRepository;
+import com.backend.messaging.repository.MessageRepository;
+import com.backend.messaging.repository.UserRepository;
+
+@ExtendWith(MockitoExtension.class)
+class MessageServiceTest {
+
+    @Mock
+    private MessageRepository messageRepository;
+    @Mock
+    private ConversationRepository conversationRepository;
+    @Mock
+    private ConversationMemberRepository conversationMemberRepository;
+    @Mock
+    private MessageReceiptRepository messageReceiptRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private SimpMessagingTemplate messagingTemplate;
+
+    @InjectMocks
+    private MessageService messageService;
+
+    @Test
+    void create_success_savesMessageUpdatesConversationAndBroadcasts() {
+        SendMessageRequest req = new SendMessageRequest();
+        req.setBlocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("hello").build()));
+
+        Conversation conv = Conversation.builder().id(10L).type("PRIVATE").createdAt(LocalDateTime.now()).build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> {
+            Message m = inv.getArgument(0);
+            m.setId("msg-1");
+            return m;
+        });
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(conversationRepository.save(any(Conversation.class))).thenReturn(conv);
+        when(conversationMemberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        Message saved = messageService.create(10L, 1L, req);
+
+        assertThat(saved.getId()).isEqualTo("msg-1");
+        assertThat(conv.getLastMessageId()).isEqualTo("msg-1");
+        verify(messagingTemplate).convertAndSend(eq("/topic/conversations/10"), any(MessageDto.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/1/conversations"), any(ConversationDto.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/2/conversations"), any(ConversationDto.class));
+    }
+
+    @Test
+    void create_nonMember_throwsAccessDenied() {
+        SendMessageRequest req = new SendMessageRequest();
+        req.setBlocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("hi").build()));
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 99L)).thenReturn(false);
+
+        assertThatThrownBy(() -> messageService.create(10L, 99L, req))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void create_emptyBlocks_throwsIllegalArgument() {
+        SendMessageRequest req = new SendMessageRequest();
+        req.setBlocks(List.of());
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> messageService.create(10L, 1L, req))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void getByConversation_firstPageWithMoreMessages_returnsAscOrderAndNextCursor() {
+        Instant t1 = Instant.parse("2026-12-28T10:00:00Z");
+        Instant t2 = Instant.parse("2026-12-28T10:01:00Z");
+        Instant t3 = Instant.parse("2026-12-28T10:02:00Z");
+
+        Message m3 = Message.builder().id("m3").conversationId(10L).senderId(1L).createdAt(t3).blocks(List.of()).build();
+        Message m2 = Message.builder().id("m2").conversationId(10L).senderId(2L).createdAt(t2).blocks(List.of()).build();
+        Message m1 = Message.builder().id("m1").conversationId(10L).senderId(1L).createdAt(t1).blocks(List.of()).build();
+
+        MessageReceipt receipt = MessageReceipt.builder()
+                .id(new MessageReceiptId("m3", 2L))
+                .readAt(LocalDateTime.now())
+                .build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        // limit=2 -> fetches limit+1=3 messages DESC
+        when(messageRepository.findByConversationIdOrderByCreatedAtDesc(eq(10L), any(Pageable.class)))
+                .thenReturn(List.of(m3, m2, m1));
+        when(messageReceiptRepository.findById_MessageIdIn(List.of("m2", "m3"))).thenReturn(List.of(receipt));
+
+        MessagePageDto page = messageService.getByConversation(10L, 1L, null, 2);
+
+        assertThat(page.isHasMore()).isTrue();
+        assertThat(page.getNextCursor()).isEqualTo(t2);
+        assertThat(page.getMessages()).extracting(MessageDto::getId).containsExactly("m2", "m3");
+        assertThat(page.getMessages().get(1).getSeenByUserIds()).containsExactly(2L);
+    }
+
+    @Test
+    void getByConversation_withBeforeCursorLastPage_hasMoreFalse() {
+        Instant before = Instant.parse("2026-12-28T10:01:00Z");
+        Instant t1 = Instant.parse("2026-12-28T10:00:00Z");
+        Message m1 = Message.builder().id("m1").conversationId(10L).senderId(1L).createdAt(t1).blocks(List.of()).build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(messageRepository.findByConversationIdAndCreatedAtBeforeOrderByCreatedAtDesc(
+                eq(10L), eq(before), any(Pageable.class))).thenReturn(List.of(m1));
+        when(messageReceiptRepository.findById_MessageIdIn(List.of("m1"))).thenReturn(List.of());
+
+        MessagePageDto page = messageService.getByConversation(10L, 1L, before, 30);
+
+        assertThat(page.isHasMore()).isFalse();
+        assertThat(page.getNextCursor()).isNull();
+        assertThat(page.getMessages()).extracting(MessageDto::getId).containsExactly("m1");
+    }
+
+    @Test
+    void getByConversation_nonMember_throwsAccessDenied() {
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 5L)).thenReturn(false);
+
+        assertThatThrownBy(() -> messageService.getByConversation(10L, 5L, null, 30))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void markConversationAsRead_unreadIncomingMessages_savesReceiptsAndBroadcasts() {
+        User reader = User.builder().id(2L).username("bob").role("USER").build();
+        Message incoming = Message.builder().id("m1").conversationId(10L).senderId(1L).createdAt(Instant.now()).build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 2L)).thenReturn(true);
+        when(messageRepository.findByConversationIdOrderByCreatedAtAsc(10L)).thenReturn(List.of(incoming));
+        when(messageReceiptRepository.findById_MessageIdInAndId_UserId(List.of("m1"), 2L)).thenReturn(List.of());
+        when(userRepository.findById(2L)).thenReturn(Optional.of(reader));
+
+        MessageReadEvent event = messageService.markConversationAsRead(10L, 2L);
+
+        assertThat(event).isNotNull();
+        assertThat(event.getMessageIds()).containsExactly("m1");
+        assertThat(event.getUserId()).isEqualTo(2L);
+        verify(messageReceiptRepository).saveAll(any());
+        verify(messagingTemplate).convertAndSend(eq("/topic/conversations/10/receipts"), eq(event));
+    }
+
+    @Test
+    void markConversationAsRead_noIncomingMessages_returnsNull() {
+        Message ownMessage = Message.builder().id("m1").conversationId(10L).senderId(2L).createdAt(Instant.now()).build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 2L)).thenReturn(true);
+        when(messageRepository.findByConversationIdOrderByCreatedAtAsc(10L)).thenReturn(List.of(ownMessage));
+
+        MessageReadEvent event = messageService.markConversationAsRead(10L, 2L);
+
+        assertThat(event).isNull();
+    }
+}
