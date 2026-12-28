@@ -90,6 +90,7 @@ public class UserService {
                 .username(user.getUsername())
                 .displayName(effectiveDisplayName)
                 .avatar(user.getAvatar())
+                .role(user.getRole())
                 .createdAt(user.getCreatedAt())
                 .build();
     }

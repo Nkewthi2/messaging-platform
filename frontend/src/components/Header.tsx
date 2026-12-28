@@ -6,7 +6,7 @@ import { useAuthStore } from "../features/auth/auth.store"
 import websocketService from "../features/chat/services/websocket.service"
 import { useNavigate } from "react-router-dom"
 import { api } from "../services/api/client"
-import { LogOut, MessageSquare, User as UserIcon } from "lucide-react"
+import { LogOut, MessageSquare, ShieldCheck, User as UserIcon } from "lucide-react"
 import UserAvatar from "./UserAvatar"
 
 type CurrentUser = {
@@ -14,6 +14,7 @@ type CurrentUser = {
   username: string
   displayName?: string | null
   avatar: string | null
+  role?: string
 }
 
 export default function Header() {
@@ -225,6 +226,21 @@ export default function Header() {
                     <UserIcon className="w-4 h-4 text-muted-text" />
                     <span>{t('nav.profile')}</span>
                   </button>
+
+                  {user?.role?.toUpperCase() === 'ADMIN' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        navigate('/admin')
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-text hover:bg-background transition-colors text-left"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-primary" />
+                      <span>{t('nav.admin')}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

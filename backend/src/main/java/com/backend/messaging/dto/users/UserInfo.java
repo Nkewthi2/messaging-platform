@@ -16,5 +16,6 @@ public class UserInfo {
    private String username;
    private String displayName;
    private String avatar;
+   private String role;
    private LocalDateTime createdAt;
 }
