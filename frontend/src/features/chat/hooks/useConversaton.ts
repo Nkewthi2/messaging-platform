@@ -26,14 +26,24 @@ const sortTimestamp = (c: Conversation): number => {
 const sortConversations = (list: Conversation[]): Conversation[] =>
   [...list].sort((a, b) => sortTimestamp(b) - sortTimestamp(a));
 
-export const useConversation = (currentUserId?: number | null) => {
+export const useConversation = (
+  currentUserId?: number | null,
+  refreshKey = 0
+) => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [typingByConversation, setTypingByConversation] = useState<
     Record<number, ConversationTypingUser[]>
   >({});
   const typingTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map()
   );
+
+  const reload = useCallback(() => {
+    setReloadTick((prev) => prev + 1);
+  }, []);
 
   const upsertConversation = useCallback((incoming: Conversation) => {
     setConversations((prev) => {
@@ -47,20 +57,29 @@ export const useConversation = (currentUserId?: number | null) => {
 
   useEffect(() => {
     let cancelled = false;
+    setIsLoading(true);
+    setError(null);
+
     getConversations(currentUserId)
       .then((data) => {
         if (!cancelled) {
           setConversations(sortConversations(data));
+          setError(null);
+          setIsLoading(false);
         }
       })
       .catch((err) => {
-        console.error("Failed to load conversations:", err);
+        if (!cancelled) {
+          console.error("Failed to load conversations:", err);
+          setError("load_failed");
+          setIsLoading(false);
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [currentUserId]);
+  }, [currentUserId, refreshKey, reloadTick]);
 
   useEffect(() => {
     if (!currentUserId) return;
@@ -140,5 +159,12 @@ export const useConversation = (currentUserId?: number | null) => {
     };
   }, [currentUserId, upsertConversation]);
 
-  return { conversations, typingByConversation, upsertConversation };
+  return {
+    conversations,
+    typingByConversation,
+    isLoading,
+    error,
+    reload,
+    upsertConversation,
+  };
 };

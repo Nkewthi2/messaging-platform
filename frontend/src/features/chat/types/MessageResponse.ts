@@ -8,3 +8,9 @@ export interface MessageResponse {
   blocks: MessageBlockResponse[];
   seenByUserIds?: number[];
 }
+
+export interface MessagePageResponse {
+  messages: MessageResponse[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}

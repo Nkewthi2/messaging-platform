@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { sendMessage, sendTypingStatus } from "../services/chat.service";
@@ -6,7 +6,7 @@ import {
   createConversation,
   renameConversation,
 } from "../services/conversation.service";
-import { ArrowLeft, Check, Pencil, RotateCcw, Send, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Pencil, RotateCcw, Send, X } from "lucide-react";
 import type { Conversation } from "../types/Conversation";
 import type { ConversationType } from "../types/ConversationResponse";
 import type { Message } from "../types/Message";
@@ -18,6 +18,48 @@ type Props = {
   onBack?: () => void;
   onConversationRenamed?: (conversation: Conversation) => void;
   onDraftPromoted?: (conversation: Conversation) => void;
+};
+
+const MESSAGE_GROUP_GAP_MS = 5 * 60 * 1000;
+
+const isSameMessageGroup = (a?: Message, b?: Message): boolean => {
+  if (!a || !b) return false;
+  if (Number(a.senderId) !== Number(b.senderId)) return false;
+  if (!a.createdAt || !b.createdAt) return true;
+  const ta = Date.parse(a.createdAt);
+  const tb = Date.parse(b.createdAt);
+  if (Number.isNaN(ta) || Number.isNaN(tb)) return true;
+  return Math.abs(tb - ta) <= MESSAGE_GROUP_GAP_MS;
+};
+
+const getBubbleRadiusClass = (
+  isOwner: boolean,
+  sameAsPrev: boolean,
+  sameAsNext: boolean
+): string => {
+  if (isOwner) {
+    if (sameAsPrev && sameAsNext) {
+      return "rounded-[18px] rounded-tr-[4px] rounded-br-[4px]";
+    }
+    if (!sameAsPrev && sameAsNext) {
+      return "rounded-[18px] rounded-br-[4px]";
+    }
+    if (sameAsPrev && !sameAsNext) {
+      return "rounded-[18px] rounded-tr-[4px]";
+    }
+    return "rounded-[18px]";
+  }
+
+  if (sameAsPrev && sameAsNext) {
+    return "rounded-[18px] rounded-tl-[4px] rounded-bl-[4px]";
+  }
+  if (!sameAsPrev && sameAsNext) {
+    return "rounded-[18px] rounded-bl-[4px]";
+  }
+  if (sameAsPrev && !sameAsNext) {
+    return "rounded-[18px] rounded-tl-[4px]";
+  }
+  return "rounded-[18px]";
 };
 
 const formatTime = (iso?: string) => {
@@ -42,6 +84,14 @@ export default function ChatPanel({
   const {
     messages,
     typingUsers,
+    hasMore,
+    isLoadingInitial,
+    isLoadingMore,
+    initialError,
+    loadMoreError,
+    lastUpdateReason,
+    reloadInitial,
+    loadOlderMessages,
     addOptimisticMessage,
     resolveOptimisticMessage,
     markOptimisticStatus,
@@ -52,7 +102,13 @@ export default function ChatPanel({
   const [nameInput, setNameInput] = useState(title ?? "");
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
+  const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollRestoreRef = useRef<{
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
   const draftPromotionRef = useRef<Promise<Conversation> | null>(null);
 
   const isTypingRef = useRef(false);
@@ -74,6 +130,8 @@ export default function ChatPanel({
     setIsRenaming(false);
     setNameInput(title ?? "");
     setRenameError(null);
+    setActiveMessageId(null);
+    pendingScrollRestoreRef.current = null;
     draftPromotionRef.current = null;
 
     return () => {
@@ -82,8 +140,83 @@ export default function ChatPanel({
   }, [conversation.id, conversationId, title]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, typingUsers, conversation.id]);
+    if (!activeMessageId) return;
+    const handleDocumentClick = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('[data-message-bubble="true"]')) {
+        return;
+      }
+      setActiveMessageId(null);
+    };
+    document.addEventListener("click", handleDocumentClick);
+    return () => {
+      document.removeEventListener("click", handleDocumentClick);
+    };
+  }, [activeMessageId]);
+
+  const triggerLoadOlder = useCallback(() => {
+    if (!hasMore || isLoadingMore) return;
+    const el = scrollContainerRef.current;
+    if (el) {
+      pendingScrollRestoreRef.current = {
+        scrollHeight: el.scrollHeight,
+        scrollTop: el.scrollTop,
+      };
+    }
+    void loadOlderMessages().then((prepended) => {
+      if (!prepended) {
+        pendingScrollRestoreRef.current = null;
+      }
+    });
+  }, [hasMore, isLoadingMore, loadOlderMessages]);
+
+  const handleMessagesScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el || !hasMore || isLoadingMore) return;
+    if (el.scrollTop < 80) {
+      triggerLoadOlder();
+    }
+  };
+
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    if (lastUpdateReason === "prepend" && pendingScrollRestoreRef.current) {
+      const { scrollHeight, scrollTop } = pendingScrollRestoreRef.current;
+      el.scrollTop = el.scrollHeight - scrollHeight + scrollTop;
+      pendingScrollRestoreRef.current = null;
+      return;
+    }
+
+    if (lastUpdateReason === "initial") {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+
+    if (lastUpdateReason === "append") {
+      const lastMsg = messages[messages.length - 1];
+      const isOwnLast =
+        lastMsg &&
+        owner_id != null &&
+        Number(lastMsg.senderId) === Number(owner_id);
+      const distanceFromBottom =
+        el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (isOwnLast || distanceFromBottom < 140) {
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  }, [messages, lastUpdateReason, owner_id]);
+
+  useEffect(() => {
+    if (typingUsers.length === 0) return;
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 140) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [typingUsers]);
 
   const handleInputChange = (value: string) => {
     setMessage(value);
@@ -315,13 +448,72 @@ export default function ChatPanel({
         )}
       </div>
 
-      <div className="flex-1 p-3 overflow-auto">
-        {messages.length === 0 ? (
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleMessagesScroll}
+        className="flex-1 p-3 overflow-auto"
+      >
+        {isLoadingInitial && messages.length === 0 ? (
+          <div className="h-full flex items-center justify-center text-muted-text text-sm">
+            {t("common.loading")}
+          </div>
+        ) : initialError && messages.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center gap-3 text-center px-4">
+            <AlertCircle className="w-8 h-8 text-red-500" />
+            <p className="text-sm text-muted-text">
+              {t("chat.loadMessagesError")}
+            </p>
+            <button
+              type="button"
+              onClick={reloadInitial}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-text text-sm font-medium hover:opacity-90 transition-opacity"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{t("chat.retry")}</span>
+            </button>
+          </div>
+        ) : messages.length === 0 ? (
           <div className="h-full flex items-center justify-center text-muted-text">
             {t("chat.empty")}
           </div>
         ) : (
-          messages.map((m) => {
+          <>
+            {(hasMore || isLoadingMore || loadMoreError) && (
+              <div className="flex flex-col items-center gap-1.5 mb-3">
+                {isLoadingMore ? (
+                  <span className="text-xs text-muted-text py-1">
+                    {t("chat.loadingMore")}
+                  </span>
+                ) : loadMoreError ? (
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-red-500">{t("chat.loadMoreError")}</span>
+                    <button
+                      type="button"
+                      onClick={triggerLoadOlder}
+                      className="inline-flex items-center gap-1 text-primary hover:underline"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{t("chat.retry")}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={triggerLoadOlder}
+                    className="text-xs px-3 py-1 rounded-full border border-border text-muted-text hover:text-text hover:bg-background transition-colors"
+                  >
+                    {t("chat.loadMore")}
+                  </button>
+                )}
+              </div>
+            )}
+            {messages.map((m, index) => {
+            const prevMsg = index > 0 ? messages[index - 1] : undefined;
+            const nextMsg =
+              index < messages.length - 1 ? messages[index + 1] : undefined;
+            const sameAsPrev = isSameMessageGroup(prevMsg, m);
+            const sameAsNext = isSameMessageGroup(m, nextMsg);
+
             const isOwner =
               owner_id != null && Number(m.senderId) === Number(owner_id);
             const timeLabel = formatTime(m.createdAt);
@@ -334,44 +526,61 @@ export default function ChatPanel({
             const status = m.status ?? "sent";
             const seenCount = (m.seenByUserIds ?? []).length;
             const isLastOwnSent = isOwner && m.id === lastOwnSentMessageId;
+            const isActive = activeMessageId === m.id;
+            const bubbleRadiusClass = getBubbleRadiusClass(
+              isOwner,
+              sameAsPrev,
+              sameAsNext
+            );
 
             return (
               <div
                 key={m.id}
-                className={`flex mb-3 ${
+                className={`flex ${sameAsNext ? "mb-0.5" : "mb-3"} ${
                   isOwner ? "justify-end" : "justify-start"
                 }`}
               >
                 <div
-                  className={`group max-w-[85%] sm:max-w-[72%] flex flex-col ${
+                  className={`max-w-[85%] sm:max-w-[72%] flex flex-col ${
                     isOwner ? "items-end" : "items-start"
                   }`}
                 >
                   {!isOwner && senderName && (
-                    <span className="text-xs text-muted-text ml-10 overflow-hidden max-h-0 opacity-0 group-hover:max-h-5 group-hover:mb-1 group-hover:opacity-100 transition-all duration-150">
+                    <span
+                      className={`text-xs text-muted-text ml-10 overflow-hidden transition-all duration-150 ${
+                        isActive ? "max-h-5 mb-1 opacity-100" : "max-h-0 opacity-0"
+                      }`}
+                    >
                       {senderName}
                     </span>
                   )}
 
                   <div className="flex items-end gap-2">
-                    {!isOwner && (
-                      <UserAvatar
-                        src={sender?.avatar}
-                        name={senderName}
-                        sizeClassName="w-8 h-8"
-                        textClassName="text-xs"
-                      />
-                    )}
+                    {!isOwner &&
+                      (!sameAsNext ? (
+                        <UserAvatar
+                          src={sender?.avatar}
+                          name={senderName}
+                          sizeClassName="w-8 h-8"
+                          textClassName="text-xs"
+                        />
+                      ) : (
+                        <div className="w-8 flex-none" />
+                      ))}
 
                     <div
-                      className={`px-4 py-2 rounded-2xl break-words ${
+                      data-message-bubble="true"
+                      onClick={() =>
+                        setActiveMessageId((prev) => (prev === m.id ? null : m.id))
+                      }
+                      className={`px-3.5 py-2 break-words cursor-pointer ${bubbleRadiusClass} ${
                         isOwner
                           ? status === "failed"
-                            ? "bg-red-500/85 text-white rounded-br-sm"
+                            ? "bg-red-500/85 text-white"
                             : status === "sending"
-                            ? "bg-primary/70 text-primary-text rounded-br-sm"
-                            : "bg-primary text-primary-text rounded-br-sm"
-                          : "bg-background-click text-text rounded-bl-sm"
+                            ? "bg-primary/70 text-primary-text"
+                            : "bg-primary text-primary-text"
+                          : "bg-background-click text-text"
                       }`}
                     >
                       {m.text}
@@ -380,9 +589,9 @@ export default function ChatPanel({
 
                   {status === "sent" && timeLabel && (
                     <span
-                      className={`text-xs text-muted-text overflow-hidden max-h-0 opacity-0 group-hover:max-h-5 group-hover:mt-1 group-hover:opacity-100 transition-all duration-150 ${
-                        isOwner ? "text-right" : "text-left ml-10"
-                      }`}
+                      className={`text-xs text-muted-text overflow-hidden transition-all duration-150 ${
+                        isActive ? "max-h-5 mt-1 opacity-100" : "max-h-0 opacity-0"
+                      } ${isOwner ? "text-right" : "text-left ml-10"}`}
                     >
                       {timeLabel}
                     </span>
@@ -428,10 +637,11 @@ export default function ChatPanel({
                 </div>
               </div>
             );
-          })
+          })}
+          </>
         )}
         {typingUsers.length > 0 && (
-          <div className="flex justify-start mb-3">
+          <div className="flex justify-start mb-0.5">
             <div className="flex items-end gap-2">
               <UserAvatar
                 src={

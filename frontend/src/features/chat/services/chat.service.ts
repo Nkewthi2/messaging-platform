@@ -8,11 +8,29 @@ import { mapMessage } from "../mappers/mapMessage";
 import type { Message } from "../types/Message";
 import type { SendMessage } from "../types/SendMessage";
 
+export type MessagePage = {
+  messages: Message[];
+  hasMore: boolean;
+  nextCursor: string | null;
+};
+
 export const getMessages = async (
-  conversationId: string
-): Promise<Message[]> => {
-  const response = await conversation_chat(conversationId);
-  return response.map(mapMessage);
+  conversationId: string,
+  options?: { before?: string; limit?: number }
+): Promise<MessagePage> => {
+  const response = await conversation_chat(conversationId, options);
+  if (Array.isArray(response)) {
+    return {
+      messages: response.map(mapMessage),
+      hasMore: false,
+      nextCursor: null,
+    };
+  }
+  return {
+    messages: (response.messages ?? []).map(mapMessage),
+    hasMore: Boolean(response.hasMore),
+    nextCursor: response.nextCursor ?? null,
+  };
 };
 
 export const sendMessage = async (request: SendMessage): Promise<Message> => {

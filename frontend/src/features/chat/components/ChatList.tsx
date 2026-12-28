@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { t } from "../../../i18n";
-import { Plus, Search } from "lucide-react";
+import { AlertCircle, Plus, RotateCcw, Search } from "lucide-react";
 import { useConversation } from "../hooks/useConversaton";
 import type { Conversation } from "../types/Conversation";
 import NewConversationModal from "./NewConversationModal";
@@ -8,6 +8,7 @@ import UserAvatar from "../../../components/UserAvatar";
 
 type Props = {
   currentUserId?: number | null;
+  refreshKey?: number;
   selectedConversation?: Conversation | null;
   onSelect?: (conversation: Conversation) => void;
   onSelectedConversationUpdated?: (conversation: Conversation) => void;
@@ -22,12 +23,19 @@ const formatShortTime = (iso?: string | null) => {
 
 export default function ChatList({
   currentUserId,
+  refreshKey = 0,
   selectedConversation,
   onSelect,
   onSelectedConversationUpdated,
 }: Props) {
-  const { conversations, typingByConversation, upsertConversation } =
-    useConversation(currentUserId);
+  const {
+    conversations,
+    typingByConversation,
+    isLoading,
+    error,
+    reload,
+    upsertConversation,
+  } = useConversation(currentUserId, refreshKey);
   const [searchQuery, setSearchQuery] = useState("");
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
 
@@ -98,7 +106,37 @@ export default function ChatList({
       </div>
 
       <div className="flex flex-col">
-        {displayedConversations.length === 0 ? (
+        {isLoading && displayedConversations.length === 0 ? (
+          <div className="flex flex-col gap-2 p-2" aria-busy="true">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="flex items-center gap-3 p-3 rounded-md animate-pulse"
+              >
+                <div className="w-10 h-10 rounded-full bg-background-click flex-none" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3.5 w-2/3 rounded bg-background-click" />
+                  <div className="h-3 w-1/2 rounded bg-background-click" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : error && displayedConversations.length === 0 ? (
+          <div className="p-4 text-center flex flex-col items-center gap-3">
+            <AlertCircle className="w-8 h-8 text-red-500" />
+            <p className="text-sm text-muted-text">
+              {t("chat.loadConversationsError")}
+            </p>
+            <button
+              type="button"
+              onClick={reload}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-text text-sm font-medium hover:opacity-90 transition-opacity"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{t("chat.retry")}</span>
+            </button>
+          </div>
+        ) : displayedConversations.length === 0 ? (
           <div className="p-3 text-sm text-muted-text">
             {t("chat.empty")}
           </div>
