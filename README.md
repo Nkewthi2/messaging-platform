@@ -26,7 +26,6 @@ This repository contains the full-stack source code for **Convo**, a 1-to-1 and 
 | [`backend/`](backend/) | Spring Boot 3.5 (Java 21) REST API, STOMP WebSocket broker, Flyway migrations, and JUnit 5 test suite. |
 | [`frontend/`](frontend/) | React 19 + TypeScript + Vite 8 + Tailwind CSS client application. |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions CI running backend tests (with JaCoCo report artifact) and frontend production builds. |
-| [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) | Scheduled health-check workflow for the Render free-tier backend. |
 | [`docker-compose.dev.yml`](docker-compose.dev.yml) | Local development Docker Compose configuration. |
 
 ## Usage
