@@ -1,7 +1,7 @@
 package com.backend.messaging.controller;
 
+import java.time.Instant;
 import java.util.Collections;
-import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -11,10 +11,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.backend.messaging.dto.message.MessageDto;
+import com.backend.messaging.dto.message.MessagePageDto;
 import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
 import com.backend.messaging.model.Message;
@@ -39,9 +41,14 @@ public class MessageController {
     }
 
     @GetMapping
-    public List<MessageDto> list(@PathVariable Long conversationId, Authentication authentication) {
+    public MessagePageDto list(
+            @PathVariable Long conversationId,
+            @RequestParam(required = false) Instant before,
+            @RequestParam(defaultValue = "30") Integer limit,
+            Authentication authentication
+    ) {
         User user = extractUser(authentication);
-        return messageService.getByConversation(conversationId, user.getId());
+        return messageService.getByConversation(conversationId, user.getId(), before, limit);
     }
 
     @PostMapping("/read")

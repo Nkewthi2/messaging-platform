@@ -11,12 +11,15 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.message.MessageDto;
+import com.backend.messaging.dto.message.MessagePageDto;
 import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
 import com.backend.messaging.dto.message.TypingEvent;
@@ -103,19 +106,40 @@ public class MessageService {
         return saved;
     }
 
-    public List<MessageDto> getByConversation(Long conversationId, Long userId) {
+    private static final int DEFAULT_PAGE_SIZE = 30;
+    private static final int MAX_PAGE_SIZE = 100;
+
+    public MessagePageDto getByConversation(Long conversationId, Long userId, Instant before, Integer limit) {
         if (conversationId == null || userId == null) {
             throw new IllegalArgumentException("conversationId and userId are required");
         }
         if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
             throw new AccessDeniedException("User is not a member of this conversation");
         }
-        List<Message> messages = messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
-        if (messages.isEmpty()) {
-            return Collections.emptyList();
+
+        int pageSize = (limit == null || limit <= 0)
+                ? DEFAULT_PAGE_SIZE
+                : Math.min(limit, MAX_PAGE_SIZE);
+        Pageable pageable = PageRequest.of(0, pageSize + 1);
+
+        List<Message> fetched = (before == null)
+                ? messageRepository.findByConversationIdOrderByCreatedAtDesc(conversationId, pageable)
+                : messageRepository.findByConversationIdAndCreatedAtBeforeOrderByCreatedAtDesc(
+                        conversationId, before, pageable);
+
+        if (fetched.isEmpty()) {
+            return MessagePageDto.builder()
+                    .messages(Collections.emptyList())
+                    .hasMore(false)
+                    .nextCursor(null)
+                    .build();
         }
 
-        List<String> messageIds = messages.stream()
+        boolean hasMore = fetched.size() > pageSize;
+        List<Message> pageMessages = new ArrayList<>(hasMore ? fetched.subList(0, pageSize) : fetched);
+        Collections.reverse(pageMessages);
+
+        List<String> messageIds = pageMessages.stream()
                 .map(Message::getId)
                 .filter(Objects::nonNull)
                 .toList();
@@ -129,7 +153,7 @@ public class MessageService {
                                 Collectors.mapping(r -> r.getId().getUserId(), Collectors.toList())
                         ));
 
-        return messages.stream()
+        List<MessageDto> dtos = pageMessages.stream()
                 .map(m -> {
                     List<Long> readers = seenMap.getOrDefault(m.getId(), Collections.emptyList()).stream()
                             .filter(readerId -> !Objects.equals(readerId, m.getSenderId()))
@@ -138,6 +162,14 @@ public class MessageService {
                     return MessageDto.from(m, readers);
                 })
                 .toList();
+
+        Instant nextCursor = hasMore ? pageMessages.get(0).getCreatedAt() : null;
+
+        return MessagePageDto.builder()
+                .messages(dtos)
+                .hasMore(hasMore)
+                .nextCursor(nextCursor)
+                .build();
     }
 
     @Transactional
