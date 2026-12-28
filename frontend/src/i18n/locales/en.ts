@@ -37,6 +37,7 @@ export const en = {
   "chat.typing": "Typing...",
   "chat.seen": "Seen",
   "chat.delivered": "Delivered",
+  "chat.sending": "Sending",
   "chat.failed": "Failed to send",
   "chat.retry": "Retry",
   "chat.empty": "No messages yet",
