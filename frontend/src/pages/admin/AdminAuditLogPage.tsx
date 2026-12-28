@@ -11,6 +11,7 @@ import {
 import Header from "../../components/Header";
 import { api } from "../../services/api/client";
 import { t } from "../../i18n";
+import { useLocale } from "../../i18n/useLocale";
 
 type AuditAction =
   | "LOGIN_SUCCESS"
@@ -87,6 +88,7 @@ const summarizeUserAgent = (ua?: string | null): string => {
 };
 
 export default function AdminAuditLogPage() {
+  useLocale();
   const navigate = useNavigate();
 
   const [checkingRole, setCheckingRole] = useState(true);

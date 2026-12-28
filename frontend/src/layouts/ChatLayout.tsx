@@ -9,12 +9,14 @@ import { AlertCircle, RotateCcw } from "lucide-react";
 import { api } from "../services/api/client";
 import { useAuthStore } from "../features/auth/auth.store";
 import { t } from "../i18n";
+import { useLocale } from "../i18n/useLocale";
 
 type Props = {
   children?: ReactNode;
 };
 
 export default function ChatLayout({ children }: Props) {
+  useLocale();
   const token = useAuthStore((s) => s.token);
 
   useEffect(() => {
