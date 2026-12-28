@@ -57,11 +57,24 @@ export default function ChatList({
   useEffect(() => {
     if (!selectedConversation) return;
     const latest = conversations.find((c) => c.id === selectedConversation.id);
+    if (!latest) return;
+
+    const membersChanged =
+      latest.members.length !== selectedConversation.members.length ||
+      latest.members.some((m, idx) => {
+        const prev = selectedConversation.members[idx];
+        return (
+          !prev ||
+          Number(prev.userId) !== Number(m.userId) ||
+          prev.avatar !== m.avatar ||
+          prev.displayName !== m.displayName
+        );
+      });
+
     if (
-      latest &&
-      (latest.name !== selectedConversation.name ||
-        latest.avatar !== selectedConversation.avatar ||
-        latest.members.length !== selectedConversation.members.length)
+      latest.name !== selectedConversation.name ||
+      latest.avatar !== selectedConversation.avatar ||
+      membersChanged
     ) {
       onSelectedConversationUpdated?.(latest);
     }
