@@ -10,6 +10,7 @@ import com.backend.messaging.model.Message;
 import com.backend.messaging.model.MessageBlock;
 import com.backend.messaging.model.MessageBlockType;
 import com.backend.messaging.model.User;
+import com.backend.messaging.util.NameSanitizer;
 
 public final class ConversationMapper {
     private ConversationMapper() {
@@ -54,8 +55,9 @@ public final class ConversationMapper {
         User memberUser = member.getUser();
         String displayName = null;
         if (memberUser != null) {
-            displayName = (memberUser.getDisplayName() != null && !memberUser.getDisplayName().isBlank())
-                    ? memberUser.getDisplayName()
+            String sanitized = NameSanitizer.sanitize(memberUser.getDisplayName());
+            displayName = !sanitized.isEmpty()
+                    ? sanitized
                     : memberUser.getUsername();
         }
         return ConversationMemberDto.builder()

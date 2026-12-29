@@ -230,6 +230,15 @@ class ConversationServiceTest {
     }
 
     @Test
+    void rename_invisibleName_throwsBadRequest() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> conversationService.rename(10L, "\u3164"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
     void getAll_sortsByLatestMessageTimestampDescending() {
         Conversation older = Conversation.builder()
                 .id(1L).type("PRIVATE").lastMessageId("m1")
