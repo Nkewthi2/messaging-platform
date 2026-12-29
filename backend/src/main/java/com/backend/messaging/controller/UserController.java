@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.backend.messaging.dto.users.PresenceEvent;
 import com.backend.messaging.dto.users.UpdateProfileRequest;
 import com.backend.messaging.dto.users.UserInfo;
+import com.backend.messaging.dto.users.UserPageDto;
 import com.backend.messaging.service.PresenceService;
 import com.backend.messaging.service.UserService;
 
@@ -36,10 +37,12 @@ public class UserController {
     }
 
     @GetMapping("/search")
-    public List<UserInfo> search(
-            @RequestParam(name = "q", required = false, defaultValue = "") String query
+    public UserPageDto search(
+            @RequestParam(name = "q", required = false, defaultValue = "") String query,
+            @RequestParam(name = "page", required = false, defaultValue = "0") Integer page,
+            @RequestParam(name = "size", required = false, defaultValue = "15") Integer size
     ) {
-        return userService.searchUsers(query);
+        return userService.searchUsers(query, page, size);
     }
 
     @GetMapping("/presence")

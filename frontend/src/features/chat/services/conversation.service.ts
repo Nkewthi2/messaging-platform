@@ -53,8 +53,27 @@ export const updateConversationEmoji = async (
   return mapConversation(response, currentUserId);
 };
 
+export interface UserSearchPage {
+  users: UserSearchResult[];
+  hasMore: boolean;
+  page: number;
+}
+
 export const searchUsers = async (
-  query: string
-): Promise<UserSearchResult[]> => {
-  return searchUsersApi(query);
+  query: string,
+  options?: { page?: number; size?: number }
+): Promise<UserSearchPage> => {
+  const response = await searchUsersApi(query, options);
+  if (Array.isArray(response)) {
+    return {
+      users: response,
+      hasMore: false,
+      page: options?.page ?? 0,
+    };
+  }
+  return {
+    users: response.users ?? [],
+    hasMore: Boolean(response.hasMore),
+    page: response.page ?? options?.page ?? 0,
+  };
 };

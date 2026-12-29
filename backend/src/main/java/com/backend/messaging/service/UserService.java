@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Slice;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -14,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.users.UpdateProfileRequest;
 import com.backend.messaging.dto.users.UserInfo;
+import com.backend.messaging.dto.users.UserPageDto;
 import com.backend.messaging.mapper.ConversationMapper;
 import com.backend.messaging.model.Conversation;
 import com.backend.messaging.model.Message;
@@ -94,20 +96,36 @@ public class UserService {
         return toUserInfo(saved);
     }
 
-    public List<UserInfo> searchUsers(String query) {
+    private static final int DEFAULT_SEARCH_PAGE_SIZE = 15;
+    private static final int MAX_SEARCH_PAGE_SIZE = 50;
+
+    public UserPageDto searchUsers(String query, Integer page, Integer size) {
         User currentUser = (User) SecurityContextHolder
                 .getContext()
                 .getAuthentication()
                 .getPrincipal();
 
-        String trimmed = query == null ? "" : query.trim();
-        List<User> users = trimmed.isEmpty()
-                ? userRepository.findTop20ByIdNot(currentUser.getId())
-                : userRepository.searchByUsernameOrDisplayName(trimmed, currentUser.getId(), PageRequest.of(0, 20));
+        int safePage = (page == null || page < 0) ? 0 : page;
+        int safeSize = (size == null || size <= 0)
+                ? DEFAULT_SEARCH_PAGE_SIZE
+                : Math.min(size, MAX_SEARCH_PAGE_SIZE);
 
-        return users.stream()
+        String trimmed = query == null ? "" : query.trim();
+        PageRequest pageable = PageRequest.of(safePage, safeSize);
+        Slice<User> slice = trimmed.isEmpty()
+                ? userRepository.findByIdNotOrderByIdAsc(currentUser.getId(), pageable)
+                : userRepository.searchByUsernameOrDisplayName(trimmed, currentUser.getId(), pageable);
+
+        List<UserInfo> users = slice.getContent().stream()
                 .map(this::toUserInfo)
                 .toList();
+
+        return UserPageDto.builder()
+                .users(users)
+                .hasMore(slice.hasNext())
+                .page(safePage)
+                .size(safeSize)
+                .build();
     }
 
     private void broadcastProfileUpdateToConversations(Long userId) {
