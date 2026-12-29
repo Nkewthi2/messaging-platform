@@ -9,6 +9,7 @@ export interface ConversationReponse {
   type: ConversationType;
   name: string | null;
   avatar?: string | null;
+  quickEmoji?: string | null;
   lastMessageId: string | null;
   lastMessageText?: string | null;
   lastMessageAt?: string | null;

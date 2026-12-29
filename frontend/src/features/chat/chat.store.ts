@@ -95,6 +95,17 @@ type ChatStore = {
     userId: number,
     messageIds: string[]
   ) => void;
+  applyMessageReaction: (
+    conversationId: string,
+    messageId: string,
+    reactions: Record<string, number[]>
+  ) => void;
+  toggleOptimisticReaction: (
+    conversationId: string,
+    messageId: string,
+    userId: number,
+    emoji: string
+  ) => Record<string, number[]> | null;
 
   mergePresence: (
     entries: Array<{
@@ -373,6 +384,62 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         },
       };
     }),
+
+  applyMessageReaction: (conversationId, messageId, reactions) =>
+    set((state) => {
+      const existing = state.messagesByConversationId[conversationId];
+      if (!existing) return state;
+      let changed = false;
+      const nextMessages = existing.messages.map((m) => {
+        if (m.id !== messageId) return m;
+        changed = true;
+        return {
+          ...m,
+          reactions: reactions ?? {},
+        };
+      });
+      if (!changed) return state;
+      return {
+        messagesByConversationId: {
+          ...state.messagesByConversationId,
+          [conversationId]: {
+            ...existing,
+            messages: nextMessages,
+          },
+        },
+      };
+    }),
+
+  toggleOptimisticReaction: (conversationId, messageId, userId, emoji) => {
+    const existing = get().messagesByConversationId[conversationId];
+    if (!existing) return null;
+    const target = existing.messages.find((m) => m.id === messageId);
+    if (!target) return null;
+
+    const previousReactions: Record<string, number[]> = {};
+    for (const [key, list] of Object.entries(target.reactions ?? {})) {
+      previousReactions[key] = [...list];
+    }
+
+    const alreadySameEmoji = (target.reactions?.[emoji] ?? []).some(
+      (id) => Number(id) === Number(userId)
+    );
+
+    const nextReactions: Record<string, number[]> = {};
+    for (const [key, list] of Object.entries(target.reactions ?? {})) {
+      const filtered = list.filter((id) => Number(id) !== Number(userId));
+      if (filtered.length > 0) {
+        nextReactions[key] = filtered;
+      }
+    }
+
+    if (!alreadySameEmoji) {
+      nextReactions[emoji] = [...(nextReactions[emoji] ?? []), userId];
+    }
+
+    get().applyMessageReaction(conversationId, messageId, nextReactions);
+    return previousReactions;
+  },
 
   mergePresence: (entries) =>
     set((state) => {

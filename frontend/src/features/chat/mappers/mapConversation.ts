@@ -32,6 +32,7 @@ export const mapConversation = (
         ? customAvatar
         : otherMember?.avatar ?? null,
     customAvatar,
+    quickEmoji: conversation.quickEmoji?.trim() || null,
     lastMessageId: conversation.lastMessageId,
     lastMessageText: conversation.lastMessageText ?? null,
     lastMessageAt: conversation.lastMessageAt ?? null,

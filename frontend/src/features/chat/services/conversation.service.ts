@@ -4,6 +4,7 @@ import {
   renameConversationApi,
   searchUsersApi,
   updateConversationAvatarApi,
+  updateConversationEmojiApi,
   type CreateConversationPayload,
   type UserSearchResult,
 } from "../api";
@@ -40,6 +41,15 @@ export const updateConversationAvatar = async (
   currentUserId?: number | null
 ): Promise<Conversation> => {
   const response = await updateConversationAvatarApi(conversationId, avatar);
+  return mapConversation(response, currentUserId);
+};
+
+export const updateConversationEmoji = async (
+  conversationId: number,
+  emoji: string | null,
+  currentUserId?: number | null
+): Promise<Conversation> => {
+  const response = await updateConversationEmojiApi(conversationId, emoji);
   return mapConversation(response, currentUserId);
 };
 
