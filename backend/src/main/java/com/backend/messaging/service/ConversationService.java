@@ -304,6 +304,49 @@ public class ConversationService {
         return dto;
     }
 
+    @Transactional
+    public ConversationDto updateQuickEmoji(Long conversationId, String emoji) {
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+        if (user == null) {
+            throw new AccessDeniedException("Unauthenticated");
+        }
+        if (conversationId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation ID is required");
+        }
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, user.getId())) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        String trimmed = emoji == null ? "" : emoji.trim();
+        if (trimmed.length() > 32) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Emoji must be at most 32 characters");
+        }
+
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
+
+        conversation.setQuickEmoji(trimmed.isEmpty() ? null : trimmed);
+        conversation = conversationRepository.save(conversation);
+
+        Message lastMsg = conversation.getLastMessageId() != null
+                ? messageRepository.findById(conversation.getLastMessageId()).orElse(null)
+                : null;
+        ConversationDto dto = ConversationMapper.toDto(conversation, lastMsg);
+
+        List<Long> memberUserIds = memberRepository.findUserIdsByConversationId(conversationId);
+        for (Long memberUserId : memberUserIds) {
+            messagingTemplate.convertAndSend(
+                    "/topic/users/" + memberUserId + "/conversations",
+                    dto
+            );
+        }
+
+        return dto;
+    }
+
     public List<ConversationMessageSearchDto> searchByMessage(String query) {
         User user = (User) SecurityContextHolder
                 .getContext()

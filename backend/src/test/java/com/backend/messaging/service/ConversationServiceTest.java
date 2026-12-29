@@ -358,4 +358,32 @@ class ConversationServiceTest {
         assertThatThrownBy(() -> conversationService.updateAvatar(10L, "data:image/webp;base64,abc"))
                 .isInstanceOf(AccessDeniedException.class);
     }
+
+    @Test
+    void updateQuickEmoji_success_updatesEmojiAndBroadcastsToMembers() {
+        Conversation conv = Conversation.builder()
+                .id(10L)
+                .type("PRIVATE")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(conversationRepository.save(any(Conversation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(memberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        ConversationDto dto = conversationService.updateQuickEmoji(10L, " ❤️ ");
+
+        assertThat(dto.getQuickEmoji()).isEqualTo("❤️");
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/1/conversations"), any(ConversationDto.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/2/conversations"), any(ConversationDto.class));
+    }
+
+    @Test
+    void updateQuickEmoji_nonMember_throwsAccessDenied() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(false);
+
+        assertThatThrownBy(() -> conversationService.updateQuickEmoji(10L, "🔥"))
+                .isInstanceOf(AccessDeniedException.class);
+    }
 }

@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.backend.messaging.dto.message.MessageDto;
 import com.backend.messaging.dto.message.MessagePageDto;
+import com.backend.messaging.dto.message.MessageReactionEvent;
+import com.backend.messaging.dto.message.MessageReactionRequest;
 import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
 import com.backend.messaging.model.Message;
@@ -74,6 +76,22 @@ public class MessageController {
             return ResponseEntity.noContent().build();
         }
         return ResponseEntity.ok(event);
+    }
+
+    @PostMapping("/{messageId}/reactions")
+    public MessageReactionEvent toggleReaction(
+            @PathVariable Long conversationId,
+            @PathVariable String messageId,
+            @RequestBody MessageReactionRequest request,
+            Authentication authentication
+    ) {
+        User user = extractUser(authentication);
+        return messageService.toggleReaction(
+                conversationId,
+                messageId,
+                user.getId(),
+                request != null ? request.getEmoji() : null
+        );
     }
 
     private User extractUser(Authentication authentication) {

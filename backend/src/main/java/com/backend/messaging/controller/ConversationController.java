@@ -17,6 +17,7 @@ import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.conversation.ConversationMessageSearchDto;
 import com.backend.messaging.dto.conversation.RenameConversationRequest;
 import com.backend.messaging.dto.conversation.UpdateConversationAvatarRequest;
+import com.backend.messaging.dto.conversation.UpdateConversationEmojiRequest;
 import com.backend.messaging.service.ConversationService;
 
 @RestController
@@ -55,5 +56,13 @@ public class ConversationController {
             @RequestBody UpdateConversationAvatarRequest request
     ) {
         return conversationService.updateAvatar(conversationId, request != null ? request.getAvatar() : null);
+    }
+
+    @PutMapping("/{conversationId}/emoji")
+    public ConversationDto updateQuickEmoji(
+            @PathVariable Long conversationId,
+            @RequestBody UpdateConversationEmojiRequest request
+    ) {
+        return conversationService.updateQuickEmoji(conversationId, request != null ? request.getEmoji() : null);
     }
 }

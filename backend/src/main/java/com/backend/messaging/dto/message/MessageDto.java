@@ -3,6 +3,7 @@ package com.backend.messaging.dto.message;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.MessageBlock;
@@ -27,6 +28,8 @@ public class MessageDto {
     private Instant deletedAt;
     @Builder.Default
     private List<Long> seenByUserIds = Collections.emptyList();
+    @Builder.Default
+    private Map<String, List<Long>> reactions = Collections.emptyMap();
 
     public static MessageDto from(Message message, List<Long> seenByUserIds) {
         return MessageDto.builder()
@@ -39,6 +42,7 @@ public class MessageDto {
                 .editedAt(message.getEditedAt())
                 .deletedAt(message.getDeletedAt())
                 .seenByUserIds(seenByUserIds != null ? seenByUserIds : Collections.emptyList())
+                .reactions(message.getReactions() != null ? message.getReactions() : Collections.emptyMap())
                 .build();
     }
 }

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,16 +16,20 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.message.MessageDto;
 import com.backend.messaging.dto.message.MessagePageDto;
+import com.backend.messaging.dto.message.MessageReactionEvent;
 import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
 import com.backend.messaging.model.Conversation;
@@ -82,6 +88,45 @@ class MessageServiceTest {
         verify(messagingTemplate).convertAndSend(eq("/topic/conversations/10"), any(MessageDto.class));
         verify(messagingTemplate).convertAndSend(eq("/topic/users/1/conversations"), any(ConversationDto.class));
         verify(messagingTemplate).convertAndSend(eq("/topic/users/2/conversations"), any(ConversationDto.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void create_runsMongoSaveBeforeTransactionAndWebSocketAfterTransaction() throws Exception {
+        assertThat(MessageService.class
+                .getMethod("create", Long.class, Long.class, SendMessageRequest.class)
+                .isAnnotationPresent(jakarta.transaction.Transactional.class)).isFalse();
+
+        TransactionTemplate txTemplate = mock(TransactionTemplate.class);
+        when(txTemplate.execute(any())).thenAnswer(inv -> {
+            TransactionCallback<Object> callback = inv.getArgument(0);
+            return callback.doInTransaction(null);
+        });
+        messageService.transactionTemplate = txTemplate;
+
+        SendMessageRequest req = new SendMessageRequest();
+        req.setBlocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("hello").build()));
+
+        Conversation conv = Conversation.builder().id(10L).type("PRIVATE").createdAt(LocalDateTime.now()).build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> {
+            Message m = inv.getArgument(0);
+            m.setId("msg-2");
+            return m;
+        });
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(conversationRepository.save(any(Conversation.class))).thenReturn(conv);
+        when(conversationMemberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        messageService.create(10L, 1L, req);
+
+        InOrder order = inOrder(messageRepository, txTemplate, messagingTemplate);
+        order.verify(messageRepository).save(any(Message.class));
+        order.verify(txTemplate).execute(any());
+        order.verify(messagingTemplate).convertAndSend(eq("/topic/conversations/10"), any(MessageDto.class));
+        order.verify(messagingTemplate).convertAndSend(eq("/topic/users/1/conversations"), any(ConversationDto.class));
+        order.verify(messagingTemplate).convertAndSend(eq("/topic/users/2/conversations"), any(ConversationDto.class));
     }
 
     @Test
@@ -222,6 +267,40 @@ class MessageServiceTest {
         when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 99L)).thenReturn(false);
 
         assertThatThrownBy(() -> messageService.searchInConversation(10L, 99L, "cafe", 50))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void toggleReaction_addsAndRemovesReactionAndBroadcasts() {
+        Message msg = Message.builder()
+                .id("m1")
+                .conversationId(10L)
+                .senderId(1L)
+                .createdAt(Instant.now())
+                .build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 2L)).thenReturn(true);
+        when(messageRepository.findById("m1")).thenReturn(Optional.of(msg));
+        when(messageRepository.save(any(Message.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        MessageReactionEvent added = messageService.toggleReaction(10L, "m1", 2L, "👍");
+        assertThat(added.getReactions()).containsOnlyKeys("👍");
+        assertThat(added.getReactions().get("👍")).containsExactly(2L);
+        verify(messagingTemplate).convertAndSend(eq("/topic/conversations/10/reactions"), eq(added));
+
+        MessageReactionEvent replaced = messageService.toggleReaction(10L, "m1", 2L, "❤️");
+        assertThat(replaced.getReactions()).containsOnlyKeys("❤️");
+        assertThat(replaced.getReactions().get("❤️")).containsExactly(2L);
+
+        MessageReactionEvent removed = messageService.toggleReaction(10L, "m1", 2L, "❤️");
+        assertThat(removed.getReactions()).isEmpty();
+    }
+
+    @Test
+    void toggleReaction_nonMember_throwsAccessDenied() {
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 99L)).thenReturn(false);
+
+        assertThatThrownBy(() -> messageService.toggleReaction(10L, "m1", 99L, "👍"))
                 .isInstanceOf(AccessDeniedException.class);
     }
 }

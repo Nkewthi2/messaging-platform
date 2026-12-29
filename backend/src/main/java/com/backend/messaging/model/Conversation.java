@@ -40,6 +40,9 @@ public class Conversation {
 
     @Column(columnDefinition = "TEXT")
     private String avatar;
+
+    @Column(name = "quick_emoji", length = 32)
+    private String quickEmoji;
     
     @Column(name = "last_message_id", length = 64)
     private String lastMessageId; // MongoDB ObjectId reference
