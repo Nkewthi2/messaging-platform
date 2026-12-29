@@ -7,7 +7,7 @@ import {
   createConversation,
   renameConversation,
 } from "../services/conversation.service";
-import { AlertCircle, ArrowLeft, Check, Pencil, RotateCcw, Send, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, PanelRight, Pencil, RotateCcw, Send, X } from "lucide-react";
 import type { Conversation } from "../types/Conversation";
 import type { ConversationType } from "../types/ConversationResponse";
 import type { Message } from "../types/Message";
@@ -16,6 +16,9 @@ import UserAvatar from "../../../components/UserAvatar";
 type Props = {
   owner_id?: number;
   conversation: Conversation;
+  isInfoOpen?: boolean;
+  jumpToMessage?: { id: string; token: number } | null;
+  onToggleInfo?: () => void;
   onBack?: () => void;
   onConversationRenamed?: (conversation: Conversation) => void;
   onDraftPromoted?: (conversation: Conversation) => void;
@@ -93,6 +96,9 @@ const formatLastSeen = (iso?: string | null) => {
 export default function ChatPanel({
   owner_id,
   conversation,
+  isInfoOpen = false,
+  jumpToMessage,
+  onToggleInfo,
   onBack,
   onConversationRenamed,
   onDraftPromoted,
@@ -124,6 +130,10 @@ export default function ChatPanel({
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
+  const jumpAttemptsRef = useRef(0);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollRestoreRef = useRef<{
@@ -152,6 +162,13 @@ export default function ChatPanel({
     setNameInput(title ?? "");
     setRenameError(null);
     setActiveMessageId(null);
+    setHighlightedMessageId(null);
+    setPendingJumpId(null);
+    jumpAttemptsRef.current = 0;
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = null;
+    }
     pendingScrollRestoreRef.current = null;
     draftPromotionRef.current = null;
 
@@ -174,6 +191,43 @@ export default function ChatPanel({
       document.removeEventListener("click", handleDocumentClick);
     };
   }, [activeMessageId]);
+
+  useEffect(() => {
+    if (!jumpToMessage?.id) return;
+    jumpAttemptsRef.current = 0;
+    setPendingJumpId(jumpToMessage.id);
+  }, [jumpToMessage]);
+
+  useEffect(() => {
+    if (!pendingJumpId) return;
+
+    const exists = messages.some((m) => m.id === pendingJumpId);
+    if (exists) {
+      const container = scrollContainerRef.current;
+      const targetEl = container?.querySelector(
+        `[data-message-id="${CSS.escape(pendingJumpId)}"]`
+      );
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      setHighlightedMessageId(pendingJumpId);
+      setPendingJumpId(null);
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightedMessageId(null);
+      }, 2500);
+      return;
+    }
+
+    if (hasMore && !isLoadingMore && jumpAttemptsRef.current < 15) {
+      jumpAttemptsRef.current += 1;
+      void loadOlderMessages();
+    } else if (!hasMore && !isLoadingMore) {
+      setPendingJumpId(null);
+    }
+  }, [pendingJumpId, messages, hasMore, isLoadingMore, loadOlderMessages]);
 
   const triggerLoadOlder = useCallback(() => {
     if (!hasMore || isLoadingMore) return;
@@ -507,19 +561,37 @@ export default function ChatPanel({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setNameInput(title ?? "");
-                setRenameError(null);
-                setIsRenaming(true);
-              }}
-              title="Đổi tên hội thoại"
-              aria-label="Đổi tên hội thoại"
-              className="p-1.5 rounded-md text-muted-text hover:text-text hover:bg-background transition-colors flex-none"
-            >
-              <Pencil className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1 flex-none">
+              <button
+                type="button"
+                onClick={() => {
+                  setNameInput(title ?? "");
+                  setRenameError(null);
+                  setIsRenaming(true);
+                }}
+                title="Đổi tên hội thoại"
+                aria-label="Đổi tên hội thoại"
+                className="p-1.5 rounded-md text-muted-text hover:text-text hover:bg-background transition-colors"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+              {onToggleInfo && (
+                <button
+                  type="button"
+                  onClick={onToggleInfo}
+                  title={t("chat.info")}
+                  aria-label={t("chat.info")}
+                  aria-pressed={isInfoOpen}
+                  className={`md:hidden p-1.5 rounded-md transition-colors ${
+                    isInfoOpen
+                      ? "bg-background text-primary"
+                      : "text-muted-text hover:text-text hover:bg-background"
+                  }`}
+                >
+                  <PanelRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -612,6 +684,7 @@ export default function ChatPanel({
             return (
               <div
                 key={m.id}
+                data-message-id={m.id}
                 className={`flex ${sameAsNext ? "mb-0.5" : "mb-3"} ${
                   isOwner ? "justify-end" : "justify-start"
                 }`}
@@ -649,7 +722,11 @@ export default function ChatPanel({
                       onClick={() =>
                         setActiveMessageId((prev) => (prev === m.id ? null : m.id))
                       }
-                      className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-opacity ${bubbleRadiusClass} ${
+                      className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-all ${bubbleRadiusClass} ${
+                        highlightedMessageId === m.id
+                          ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-surface"
+                          : ""
+                      } ${
                         isOwner
                           ? status === "failed"
                             ? "bg-primary text-primary-text opacity-45"

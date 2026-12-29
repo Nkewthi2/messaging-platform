@@ -16,6 +16,14 @@ export interface UserPresence {
   lastSeen: string | null;
 }
 
+export interface ConversationMessageSearchResult {
+  conversationId: number;
+  matchedMessageId: string;
+  matchedText: string;
+  matchedAt: string | null;
+  matchCount: number;
+}
+
 export interface CreateConversationPayload {
   type: ConversationType;
   name?: string;
@@ -24,6 +32,15 @@ export interface CreateConversationPayload {
 
 export const conversations = async (): Promise<ConversationReponse[]> => {
   const response = await api.get("/conversation");
+  return response.data;
+};
+
+export const searchConversationsByMessageApi = async (
+  query: string
+): Promise<ConversationMessageSearchResult[]> => {
+  const response = await api.get("/conversation/search", {
+    params: { q: query },
+  });
   return response.data;
 };
 
@@ -40,6 +57,16 @@ export const renameConversationApi = async (
 ): Promise<ConversationReponse> => {
   const response = await api.put(`/conversation/${conversationId}/name`, {
     name,
+  });
+  return response.data;
+};
+
+export const updateConversationAvatarApi = async (
+  conversationId: number,
+  avatar: string | null
+): Promise<ConversationReponse> => {
+  const response = await api.put(`/conversation/${conversationId}/avatar`, {
+    avatar,
   });
   return response.data;
 };
@@ -64,6 +91,20 @@ export const conversation_chat = async (
   const response = await api.get(`/conversations/${conversationId}/messages`, {
     params,
   });
+  return response.data;
+};
+
+export const searchMessagesInConversationApi = async (
+  conversationId: number,
+  query: string,
+  limit = 50
+): Promise<MessageResponse[]> => {
+  const response = await api.get(
+    `/conversations/${conversationId}/messages/search`,
+    {
+      params: { q: query, limit },
+    }
+  );
   return response.data;
 };
 

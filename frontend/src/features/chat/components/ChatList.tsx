@@ -1,11 +1,32 @@
 import { useEffect, useMemo, useState } from "react";
 import { t } from "../../../i18n";
 import { AlertCircle, Plus, RotateCcw, Search } from "lucide-react";
+import {
+  searchConversationsByMessageApi,
+  type ConversationMessageSearchResult,
+} from "../api";
 import { useConversation } from "../hooks/useConversaton";
 import { usePresence } from "../hooks/usePresence";
 import type { Conversation } from "../types/Conversation";
 import NewConversationModal from "./NewConversationModal";
 import UserAvatar from "../../../components/UserAvatar";
+
+const highlightText = (text: string, query: string) => {
+  const trimmed = query.trim();
+  if (!trimmed) return text;
+  const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(`(${escaped})`, "gi");
+  const parts = text.split(regex);
+  return parts.map((part, idx) =>
+    part.toLowerCase() === trimmed.toLowerCase() ? (
+      <span key={idx} className="font-semibold text-text">
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  );
+};
 
 type Props = {
   currentUserId?: number | null;
@@ -38,7 +59,46 @@ export default function ChatList({
     upsertConversation,
   } = useConversation(currentUserId, refreshKey);
   const [searchQuery, setSearchQuery] = useState("");
+  const [messageSearchResults, setMessageSearchResults] = useState<
+    ConversationMessageSearchResult[]
+  >([]);
+  const [searchingMessages, setSearchingMessages] = useState(false);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setMessageSearchResults([]);
+      setSearchingMessages(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearchingMessages(true);
+    const timer = setTimeout(() => {
+      searchConversationsByMessageApi(trimmed)
+        .then((results) => {
+          if (!cancelled) {
+            setMessageSearchResults(results ?? []);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setMessageSearchResults([]);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setSearchingMessages(false);
+          }
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
 
   const peerUserIds = useMemo(() => {
     const ids: number[] = [];
@@ -99,6 +159,33 @@ export default function ChatList({
     !filteredConversations.some((c) => c.id === selectedConversation.id)
       ? [selectedConversation, ...filteredConversations]
       : filteredConversations;
+
+  const isSearching = normalizedQuery.length > 0;
+  const conversationById = useMemo(() => {
+    const map = new Map<number, Conversation>();
+    for (const c of conversations) {
+      map.set(Number(c.id), c);
+    }
+    return map;
+  }, [conversations]);
+
+  const resolvedMessageMatches = useMemo(
+    () =>
+      messageSearchResults
+        .map((match) => ({
+          match,
+          conversation: conversationById.get(Number(match.conversationId)),
+        }))
+        .filter(
+          (
+            entry
+          ): entry is {
+            match: ConversationMessageSearchResult;
+            conversation: Conversation;
+          } => Boolean(entry.conversation)
+        ),
+    [messageSearchResults, conversationById]
+  );
 
   return (
     <div className="p-2">
@@ -163,6 +250,155 @@ export default function ChatList({
               <RotateCcw className="w-4 h-4" />
               <span>{t("chat.retry")}</span>
             </button>
+          </div>
+        ) : isSearching ? (
+          <div className="flex flex-col gap-3">
+            {displayedConversations.length > 0 && (
+              <div className="flex flex-col">
+                <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-muted-text">
+                  {t("chat.searchConversationsHeading")}
+                </div>
+                {displayedConversations.map((c) => {
+                  const isSelected = selectedConversation?.id === c.id;
+                  const timeLabel = formatShortTime(c.lastMessageAt);
+                  const preview = c.lastMessageText
+                    ? c.lastMessageText
+                    : c.lastMessageId
+                    ? `Message #${c.lastMessageId}`
+                    : t("chat.start");
+
+                  const otherMembers = (c.members ?? []).filter(
+                    (m) =>
+                      currentUserId == null ||
+                      Number(m.userId) !== Number(currentUserId)
+                  );
+                  const isOnline = otherMembers.some(
+                    (m) => presenceByUserId[Number(m.userId)]?.online
+                  );
+
+                  return (
+                    <div
+                      key={`name-${c.id}`}
+                      onClick={() => onSelect?.(c)}
+                      className={`p-3 rounded-md cursor-pointer transition-colors ${
+                        isSelected ? "bg-background-click" : "hover:bg-background"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="relative flex-none">
+                          <UserAvatar
+                            src={c.avatar}
+                            name={c.name}
+                            sizeClassName="w-10 h-10"
+                          />
+                          {isOnline && (
+                            <span
+                              title={t("status.online")}
+                              aria-label={t("status.online")}
+                              className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="font-semibold text-text truncate">
+                              {c.name}
+                            </div>
+                            {timeLabel && (
+                              <span className="text-xs text-muted-text flex-none">
+                                {timeLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm text-muted-text truncate">
+                            {preview}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-col">
+              <div className="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-muted-text">
+                {t("chat.searchMessagesHeading")}
+              </div>
+              {searchingMessages ? (
+                <div className="px-3 py-2 text-xs text-muted-text">
+                  {t("common.loading")}
+                </div>
+              ) : resolvedMessageMatches.length === 0 ? (
+                displayedConversations.length === 0 ? (
+                  <div className="px-3 py-2 text-sm text-muted-text">
+                    {t("chat.searchNoResults")}
+                  </div>
+                ) : null
+              ) : (
+                resolvedMessageMatches.map(({ match, conversation }) => {
+                  const isSelected = selectedConversation?.id === conversation.id;
+                  const timeLabel = formatShortTime(match.matchedAt);
+                  const otherMembers = (conversation.members ?? []).filter(
+                    (m) =>
+                      currentUserId == null ||
+                      Number(m.userId) !== Number(currentUserId)
+                  );
+                  const isOnline = otherMembers.some(
+                    (m) => presenceByUserId[Number(m.userId)]?.online
+                  );
+
+                  return (
+                    <div
+                      key={`msg-${conversation.id}-${match.matchedMessageId}`}
+                      onClick={() => onSelect?.(conversation)}
+                      className={`p-3 rounded-md cursor-pointer transition-colors ${
+                        isSelected ? "bg-background-click" : "hover:bg-background"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="relative flex-none">
+                          <UserAvatar
+                            src={conversation.avatar}
+                            name={conversation.name}
+                            sizeClassName="w-10 h-10"
+                          />
+                          {isOnline && (
+                            <span
+                              title={t("status.online")}
+                              aria-label={t("status.online")}
+                              className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-surface"
+                            />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="font-semibold text-text truncate">
+                              {conversation.name}
+                            </div>
+                            {timeLabel && (
+                              <span className="text-xs text-muted-text flex-none">
+                                {timeLabel}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm text-muted-text truncate">
+                            {highlightText(match.matchedText, searchQuery)}
+                          </div>
+                          {match.matchCount > 1 && (
+                            <div className="text-[11px] text-primary mt-0.5">
+                              {t("chat.searchMatchCount", {
+                                count: match.matchCount,
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         ) : displayedConversations.length === 0 ? (
           <div className="p-3 text-sm text-muted-text">

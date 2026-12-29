@@ -3,6 +3,7 @@ import {
   createConversationApi,
   renameConversationApi,
   searchUsersApi,
+  updateConversationAvatarApi,
   type CreateConversationPayload,
   type UserSearchResult,
 } from "../api";
@@ -30,6 +31,15 @@ export const renameConversation = async (
   currentUserId?: number | null
 ): Promise<Conversation> => {
   const response = await renameConversationApi(conversationId, name);
+  return mapConversation(response, currentUserId);
+};
+
+export const updateConversationAvatar = async (
+  conversationId: number,
+  avatar: string | null,
+  currentUserId?: number | null
+): Promise<Conversation> => {
+  const response = await updateConversationAvatarApi(conversationId, avatar);
   return mapConversation(response, currentUserId);
 };
 
