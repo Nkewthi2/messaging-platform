@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, X, Check } from "lucide-react";
 import { t } from "../../../i18n";
 import { searchUsers } from "../services/conversation.service";
 import type { UserSearchResult } from "../api";
 import type { Conversation } from "../types/Conversation";
 import UserAvatar from "../../../components/UserAvatar";
+
+const USERS_PAGE_SIZE = 15;
 
 type Props = {
   isOpen: boolean;
@@ -23,22 +25,41 @@ export default function NewConversationModal({
 }: Props) {
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState<UserSearchResult[]>([]);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState<UserSearchResult[]>([]);
   const [groupName, setGroupName] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const loadingMoreRef = useRef(false);
+  const activeQueryRef = useRef(query);
+  activeQueryRef.current = query;
 
   useEffect(() => {
     if (!isOpen) return;
 
     let cancelled = false;
     setLoading(true);
+    setLoadingMore(false);
+    loadingMoreRef.current = false;
     setError(null);
+    setPage(0);
+    setHasMore(false);
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
 
     const timer = setTimeout(() => {
-      searchUsers(query)
+      searchUsers(query, { page: 0, size: USERS_PAGE_SIZE })
         .then((res) => {
-          if (!cancelled) setUsers(res);
+          if (!cancelled) {
+            setUsers(res.users);
+            setHasMore(res.hasMore);
+            setPage(res.page);
+          }
         })
         .catch(() => {
           if (!cancelled) setError(t("common.error"));
@@ -53,6 +74,44 @@ export default function NewConversationModal({
       clearTimeout(timer);
     };
   }, [isOpen, query]);
+
+  const loadMoreUsers = useCallback(() => {
+    if (!isOpen || loading || !hasMore || loadingMoreRef.current) return;
+
+    const targetQuery = activeQueryRef.current;
+    const nextPage = page + 1;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    searchUsers(targetQuery, { page: nextPage, size: USERS_PAGE_SIZE })
+      .then((res) => {
+        if (activeQueryRef.current !== targetQuery) return;
+        setUsers((prev) => {
+          const existingIds = new Set(prev.map((u) => u.id));
+          const uniqueNext = res.users.filter((u) => !existingIds.has(u.id));
+          return uniqueNext.length > 0 ? [...prev, ...uniqueNext] : prev;
+        });
+        setHasMore(res.hasMore);
+        setPage(res.page);
+      })
+      .catch(() => {
+        if (activeQueryRef.current === targetQuery) {
+          setError(t("common.error"));
+        }
+      })
+      .finally(() => {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
+  }, [isOpen, loading, hasMore, page]);
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el || loading || !hasMore || loadingMoreRef.current) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+      loadMoreUsers();
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -191,7 +250,11 @@ export default function NewConversationModal({
           />
         )}
 
-        <div className="flex-1 min-h-0 overflow-auto border border-border rounded-md divide-y divide-border">
+        <div
+          ref={listRef}
+          onScroll={handleListScroll}
+          className="flex-1 min-h-0 overflow-auto border border-border rounded-md divide-y divide-border"
+        >
           {loading ? (
             <div className="h-full flex items-center justify-center p-4 text-center text-sm text-muted-text">
               {t("common.loading")}
@@ -201,39 +264,46 @@ export default function NewConversationModal({
               {t("chat.empty")}
             </div>
           ) : (
-            users.map((u) => {
-              const selected = selectedUsers.some((s) => s.id === u.id);
-              return (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => toggleUser(u)}
-                  className={`w-full flex items-center justify-between p-2.5 text-left transition-colors ${
-                    selected ? "bg-background-click" : "hover:bg-background"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <UserAvatar
-                      src={u.avatar}
-                      name={u.username}
-                      sizeClassName="w-8 h-8"
-                      textClassName="text-xs"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-text truncate">
-                        {u.username}
-                      </div>
-                      {u.displayName && u.displayName !== u.username && (
-                        <div className="text-xs text-muted-text truncate">
-                          {u.displayName}
+            <>
+              {users.map((u) => {
+                const selected = selectedUsers.some((s) => s.id === u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => toggleUser(u)}
+                    className={`w-full flex items-center justify-between p-2.5 text-left transition-colors ${
+                      selected ? "bg-background-click" : "hover:bg-background"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <UserAvatar
+                        src={u.avatar}
+                        name={u.username}
+                        sizeClassName="w-8 h-8"
+                        textClassName="text-xs"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-text truncate">
+                          {u.username}
                         </div>
-                      )}
+                        {u.displayName && u.displayName !== u.username && (
+                          <div className="text-xs text-muted-text truncate">
+                            {u.displayName}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  {selected && <Check className="w-4 h-4 text-blue-500 flex-none" />}
-                </button>
-              );
-            })
+                    {selected && <Check className="w-4 h-4 text-blue-500 flex-none" />}
+                  </button>
+                );
+              })}
+              {loadingMore && (
+                <div className="p-2.5 text-center text-xs text-muted-text">
+                  {t("common.loading")}
+                </div>
+              )}
+            </>
           )}
         </div>
 

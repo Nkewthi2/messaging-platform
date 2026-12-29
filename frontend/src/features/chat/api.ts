@@ -10,6 +10,13 @@ export interface UserSearchResult {
   createdAt?: string;
 }
 
+export interface UserSearchPageResponse {
+  users: UserSearchResult[];
+  hasMore: boolean;
+  page: number;
+  size: number;
+}
+
 export interface UserPresence {
   userId: number;
   online: boolean;
@@ -82,11 +89,13 @@ export const updateConversationEmojiApi = async (
 };
 
 export const searchUsersApi = async (
-  query: string
-): Promise<UserSearchResult[]> => {
-  const response = await api.get("/users/search", {
-    params: { q: query },
-  });
+  query: string,
+  options?: { page?: number; size?: number }
+): Promise<UserSearchPageResponse | UserSearchResult[]> => {
+  const params: Record<string, string | number> = { q: query };
+  if (options?.page != null) params.page = options.page;
+  if (options?.size != null) params.size = options.size;
+  const response = await api.get("/users/search", { params });
   return response.data;
 };
 

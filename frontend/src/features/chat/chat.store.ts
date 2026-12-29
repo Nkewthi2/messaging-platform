@@ -93,7 +93,8 @@ type ChatStore = {
   applyReadReceipt: (
     conversationId: string,
     userId: number,
-    messageIds: string[]
+    messageIds: string[],
+    readAt?: string
   ) => void;
   applyMessageReaction: (
     conversationId: string,
@@ -354,7 +355,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       };
     }),
 
-  applyReadReceipt: (conversationId, userId, messageIds) =>
+  applyReadReceipt: (conversationId, userId, messageIds, readAt) =>
     set((state) => {
       const existing = state.messagesByConversationId[conversationId];
       if (!existing || messageIds.length === 0) return state;
@@ -365,11 +366,17 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         if (!readSet.has(m.id)) return m;
         if (Number(m.senderId) === Number(userId)) return m;
         const readers = m.seenByUserIds ?? [];
-        if (readers.some((id) => Number(id) === Number(userId))) return m;
+        const alreadyReader = readers.some((id) => Number(id) === Number(userId));
+        const userKey = String(userId);
+        const existingReadAt = m.seenAtByUserId?.[userKey];
+        if (alreadyReader && (!readAt || existingReadAt === readAt)) return m;
         changed = true;
         return {
           ...m,
-          seenByUserIds: [...readers, userId],
+          seenByUserIds: alreadyReader ? readers : [...readers, userId],
+          seenAtByUserId: readAt
+            ? { ...(m.seenAtByUserId ?? {}), [userKey]: readAt }
+            : m.seenAtByUserId,
         };
       });
 

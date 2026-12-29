@@ -8,6 +8,7 @@ export interface MessageResponse {
   blocks: MessageBlockResponse[];
   replyTo?: string | null;
   seenByUserIds?: number[];
+  seenAtByUserId?: Record<string, string>;
   reactions?: Record<string, number[]>;
 }
 
