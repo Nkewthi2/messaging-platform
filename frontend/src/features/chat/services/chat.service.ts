@@ -55,7 +55,7 @@ export const sendMessage = async (request: SendMessage): Promise<Message> => {
         text: request.text,
       },
     ],
-    replyTo: null,
+    replyTo: request.replyTo ?? null,
   });
   return mapMessage(response);
 };

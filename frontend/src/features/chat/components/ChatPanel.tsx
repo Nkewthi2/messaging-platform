@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { t } from "../../../i18n";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { getLocale, t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { usePresence } from "../hooks/usePresence";
 import { sendMessage, sendTypingStatus } from "../services/chat.service";
@@ -7,7 +7,7 @@ import {
   createConversation,
   renameConversation,
 } from "../services/conversation.service";
-import { AlertCircle, ArrowLeft, Check, PanelRight, Pencil, RotateCcw, Send, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, PanelRight, Pencil, Reply, RotateCcw, Send, X } from "lucide-react";
 import type { Conversation } from "../types/Conversation";
 import type { ConversationType } from "../types/ConversationResponse";
 import type { Message } from "../types/Message";
@@ -25,6 +25,79 @@ type Props = {
 };
 
 const MESSAGE_GROUP_GAP_MS = 5 * 60 * 1000;
+const TIMESTAMP_DIVIDER_GAP_MS = 15 * 60 * 1000;
+
+const isSameCalendarDay = (a: Date, b: Date): boolean =>
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth() &&
+  a.getDate() === b.getDate();
+
+const shouldShowTimestampDivider = (prev?: Message, curr?: Message): boolean => {
+  if (!curr?.createdAt) return false;
+  const currDate = new Date(curr.createdAt);
+  if (Number.isNaN(currDate.getTime())) return false;
+  if (!prev?.createdAt) return true;
+  const prevDate = new Date(prev.createdAt);
+  if (Number.isNaN(prevDate.getTime())) return true;
+  if (!isSameCalendarDay(prevDate, currDate)) return true;
+  return currDate.getTime() - prevDate.getTime() >= TIMESTAMP_DIVIDER_GAP_MS;
+};
+
+const formatDividerTimestamp = (iso: string, prevIso?: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const timePart = `${hh}:${mm}`;
+
+  if (isSameCalendarDay(date, now)) {
+    return timePart;
+  }
+
+  const prevDate = prevIso ? new Date(prevIso) : null;
+  const hasValidPrev = Boolean(prevDate && !Number.isNaN(prevDate.getTime()));
+
+  if (hasValidPrev && prevDate && isSameCalendarDay(prevDate, date)) {
+    return timePart;
+  }
+
+  const locale = getLocale();
+  const diffDays = Math.floor(
+    (new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
+      new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) /
+      (24 * 60 * 60 * 1000)
+  );
+
+  if (diffDays > 0 && diffDays < 7) {
+    const viDays = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+    const enDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayLabel =
+      locale === "vi" ? viDays[date.getDay()] : enDays[date.getDay()];
+    return `${timePart} ${dayLabel}`;
+  }
+
+  const enMonths = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+  const dayMonthLabel =
+    locale === "vi"
+      ? `${date.getDate()} Thg ${date.getMonth() + 1}`
+      : `${enMonths[date.getMonth()]} ${date.getDate()}`;
+
+  const sameYearAsNow = date.getFullYear() === now.getFullYear();
+  const sameYearAsPrev =
+    hasValidPrev && prevDate
+      ? prevDate.getFullYear() === date.getFullYear()
+      : false;
+
+  if (sameYearAsNow || sameYearAsPrev) {
+    return `${timePart} ${dayMonthLabel}`;
+  }
+
+  return `${timePart} ${dayMonthLabel}, ${date.getFullYear()}`;
+};
 
 const isSameMessageGroup = (a?: Message, b?: Message): boolean => {
   if (!a || !b) return false;
@@ -125,6 +198,7 @@ export default function ChatPanel({
   } = useChatMessages(conversationId, owner_id);
 
   const [message, setMessage] = useState("");
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [nameInput, setNameInput] = useState(title ?? "");
   const [renaming, setRenaming] = useState(false);
@@ -134,6 +208,9 @@ export default function ChatPanel({
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
   const jumpAttemptsRef = useRef(0);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const replyBarRef = useRef<HTMLDivElement | null>(null);
+  const wasReplyingRef = useRef(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollRestoreRef = useRef<{
@@ -161,6 +238,7 @@ export default function ChatPanel({
     setIsRenaming(false);
     setNameInput(title ?? "");
     setRenameError(null);
+    setReplyingTo(null);
     setActiveMessageId(null);
     setHighlightedMessageId(null);
     setPendingJumpId(null);
@@ -293,6 +371,18 @@ export default function ChatPanel({
     }
   }, [typingUsers]);
 
+  useLayoutEffect(() => {
+    const isReplying = Boolean(replyingTo);
+    if (isReplying && !wasReplyingRef.current) {
+      const scrollEl = scrollContainerRef.current;
+      const barHeight = replyBarRef.current?.offsetHeight ?? 0;
+      if (scrollEl && barHeight > 0) {
+        scrollEl.scrollTop += barHeight;
+      }
+    }
+    wasReplyingRef.current = isReplying;
+  }, [replyingTo]);
+
   const handleInputChange = (value: string) => {
     setMessage(value);
     if (!conversationId) return;
@@ -374,7 +464,11 @@ export default function ChatPanel({
     return draftPromotionRef.current;
   };
 
-  const dispatchMessage = async (tempId: string, text: string) => {
+  const dispatchMessage = async (
+    tempId: string,
+    text: string,
+    replyTo?: string | null
+  ) => {
     if (!owner_id) return;
     try {
       const targetConversation = await ensureRealConversation();
@@ -382,6 +476,7 @@ export default function ChatPanel({
         conversationId: targetConversation.id,
         senderId: owner_id,
         text,
+        replyTo: replyTo ?? null,
       });
       resolveOptimisticMessage(tempId, saved);
       if (isDraft) {
@@ -405,24 +500,51 @@ export default function ChatPanel({
 
     stopTyping(conversationId);
 
+    const replyToId = replyingTo?.id ?? null;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const tempMessage: Message = {
       id: tempId,
       senderId: owner_id,
       text: trimmed,
       createdAt: new Date().toISOString(),
+      replyTo: replyToId,
       status: "sending",
       seenByUserIds: [],
     };
 
     addOptimisticMessage(tempMessage);
     setMessage("");
-    void dispatchMessage(tempId, trimmed);
+    setReplyingTo(null);
+    void dispatchMessage(tempId, trimmed, replyToId);
   };
 
   const handleRetry = (failedMsg: Message) => {
     markOptimisticStatus(failedMsg.id, "sending");
-    void dispatchMessage(failedMsg.id, failedMsg.text);
+    void dispatchMessage(failedMsg.id, failedMsg.text, failedMsg.replyTo ?? null);
+  };
+
+  const messageById = useMemo(() => {
+    const map = new Map<string, Message>();
+    for (const item of messages) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [messages]);
+
+  const getMemberName = useCallback(
+    (userId: number) => {
+      const member = members.find((m) => Number(m.userId) === Number(userId));
+      return member?.displayName || member?.username || "";
+    },
+    [members]
+  );
+
+  const handleStartReply = (targetMessage: Message) => {
+    setReplyingTo(targetMessage);
+    setActiveMessageId(null);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
   };
 
   const latestMessage = messages[messages.length - 1];
@@ -659,8 +781,19 @@ export default function ChatPanel({
             const prevMsg = index > 0 ? messages[index - 1] : undefined;
             const nextMsg =
               index < messages.length - 1 ? messages[index + 1] : undefined;
-            const sameAsPrev = isSameMessageGroup(prevMsg, m);
-            const sameAsNext = isSameMessageGroup(m, nextMsg);
+            const showDivider = shouldShowTimestampDivider(prevMsg, m);
+            const dividerLabel = showDivider
+              ? formatDividerTimestamp(m.createdAt, prevMsg?.createdAt)
+              : "";
+            const nextShowsDivider = nextMsg
+              ? shouldShowTimestampDivider(m, nextMsg)
+              : false;
+            const sameAsPrev =
+              !showDivider && !m.replyTo && isSameMessageGroup(prevMsg, m);
+            const sameAsNext =
+              !nextShowsDivider &&
+              !nextMsg?.replyTo &&
+              isSameMessageGroup(m, nextMsg);
 
             const isOwner =
               owner_id != null && Number(m.senderId) === Number(owner_id);
@@ -681,107 +814,206 @@ export default function ChatPanel({
               sameAsNext
             );
 
+            const repliedMsg = m.replyTo ? messageById.get(m.replyTo) : undefined;
+            const repliedTargetIsOwner =
+              repliedMsg &&
+              owner_id != null &&
+              Number(repliedMsg.senderId) === Number(owner_id);
+            const repliedHeader = m.replyTo
+              ? repliedMsg
+                ? isOwner
+                  ? repliedTargetIsOwner
+                    ? t("chat.repliedToSelf")
+                    : t("chat.youRepliedToUser", {
+                        target: getMemberName(repliedMsg.senderId),
+                      })
+                  : repliedTargetIsOwner
+                  ? t("chat.repliedToYou", { name: senderName || "" })
+                  : Number(repliedMsg.senderId) === Number(m.senderId)
+                  ? t("chat.repliedToSelf")
+                  : t("chat.repliedToUser", {
+                      sender: senderName || "",
+                      target: getMemberName(repliedMsg.senderId),
+                    })
+                : t("chat.reply")
+              : null;
+
+            const canReply = status === "sent" && !m.id.startsWith("temp-");
+
             return (
-              <div
-                key={m.id}
-                data-message-id={m.id}
-                className={`flex ${sameAsNext ? "mb-0.5" : "mb-3"} ${
-                  isOwner ? "justify-end" : "justify-start"
-                }`}
-              >
-                <div
-                  className={`max-w-[85%] sm:max-w-[72%] min-w-0 flex flex-col ${
-                    isOwner ? "items-end" : "items-start"
-                  }`}
-                >
-                  {!isOwner && senderName && (
-                    <span
-                      className={`text-xs text-muted-text ml-10 overflow-hidden transition-all duration-150 ${
-                        isActive ? "max-h-5 mb-1 opacity-100" : "max-h-0 opacity-0"
-                      }`}
-                    >
-                      {senderName}
-                    </span>
-                  )}
-
-                  <div className="flex items-end gap-2 max-w-full min-w-0">
-                    {!isOwner &&
-                      (!sameAsNext ? (
-                        <UserAvatar
-                          src={sender?.avatar}
-                          name={senderName}
-                          sizeClassName="w-8 h-8"
-                          textClassName="text-xs"
-                        />
-                      ) : (
-                        <div className="w-8 flex-none" />
-                      ))}
-
-                    <div
-                      data-message-bubble="true"
-                      onClick={() =>
-                        setActiveMessageId((prev) => (prev === m.id ? null : m.id))
-                      }
-                      className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-all ${bubbleRadiusClass} ${
-                        highlightedMessageId === m.id
-                          ? "ring-2 ring-amber-400 ring-offset-2 ring-offset-surface"
-                          : ""
-                      } ${
-                        isOwner
-                          ? status === "failed"
-                            ? "bg-primary text-primary-text opacity-45"
-                            : "bg-primary text-primary-text"
-                          : "bg-background-click text-text"
-                      }`}
-                    >
-                      {m.text}
-                    </div>
+              <Fragment key={m.id}>
+                {showDivider && dividerLabel && (
+                  <div className="text-[11px] font-medium text-muted-text text-center my-4 select-none">
+                    {dividerLabel}
                   </div>
+                )}
+                <div
+                  data-message-id={m.id}
+                  className={`group/msg flex ${
+                    highlightedMessageId === m.id ? "relative z-20" : ""
+                  } ${m.replyTo ? "mt-2" : ""} ${
+                    sameAsNext ? "mb-0.5" : "mb-3"
+                  } ${isOwner ? "justify-end" : "justify-start"}`}
+                >
+                  <div
+                    className={`max-w-[85%] sm:max-w-[72%] min-w-0 flex flex-col ${
+                      isOwner ? "items-end" : "items-start"
+                    }`}
+                  >
+                    {!isOwner && senderName && (
+                      <span
+                        className={`text-xs text-muted-text ml-10 overflow-hidden transition-all duration-150 ${
+                          isActive ? "max-h-5 mb-1 opacity-100" : "max-h-0 opacity-0"
+                        }`}
+                      >
+                        {senderName}
+                      </span>
+                    )}
 
-                  {status === "sent" && timeLabel && (
-                    <span
-                      className={`text-xs text-muted-text overflow-hidden transition-all duration-150 ${
-                        isActive ? "max-h-5 mt-1 opacity-100" : "max-h-0 opacity-0"
-                      } ${isOwner ? "text-right" : "text-left ml-10"}`}
-                    >
-                      {timeLabel}
-                    </span>
-                  )}
+                    {m.replyTo && (
+                      <div
+                        className={`flex flex-col max-w-full ${
+                          isOwner ? "items-end" : "items-start ml-10"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-text mb-1 px-1">
+                          <Reply className="w-3.5 h-3.5 flex-none" />
+                          <span className="truncate">{repliedHeader}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (m.replyTo) {
+                              jumpAttemptsRef.current = 0;
+                              setPendingJumpId(m.replyTo);
+                            }
+                          }}
+                          className="max-w-full px-3.5 pt-2 pb-4 -mb-3 rounded-[18px] bg-reply-quote text-sm text-muted-text hover:bg-background-click transition-colors truncate text-left"
+                        >
+                          {repliedMsg?.text || t("chat.repliedMessageUnavailable")}
+                        </button>
+                      </div>
+                    )}
 
-                  {(status === "failed" ||
-                    (status === "sent" && isLastOwnSent)) && (
-                    <div
-                      className={`flex items-center gap-2 mt-1 text-xs ${
-                        isOwner ? "justify-end" : "justify-start ml-10"
-                      }`}
-                    >
-                      {status === "failed" && (
-                        <>
-                          <span className="text-red-500">{t("chat.failed")}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleRetry(m)}
-                            className="inline-flex items-center gap-1 text-primary hover:underline"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            <span>{t("chat.retry")}</span>
-                          </button>
-                        </>
+                    <div className="relative z-10 flex items-center gap-1.5 max-w-full min-w-0">
+                      {!isOwner &&
+                        (!sameAsNext ? (
+                          <div className="self-end flex-none">
+                            <UserAvatar
+                              src={sender?.avatar}
+                              name={senderName}
+                              sizeClassName="w-8 h-8"
+                              textClassName="text-xs"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-8 flex-none" />
+                        ))}
+
+                      {isOwner && canReply && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartReply(m);
+                          }}
+                          title={t("chat.reply")}
+                          aria-label={t("chat.reply")}
+                          className={`p-1.5 rounded-full text-muted-text hover:text-text hover:bg-background transition-all flex-none ${
+                            isActive
+                              ? "opacity-100"
+                              : "opacity-0 group-hover/msg:opacity-100 focus:opacity-100"
+                          }`}
+                        >
+                          <Reply className="w-4 h-4" />
+                        </button>
                       )}
 
-                      {status === "sent" && isLastOwnSent && (
-                        <span className="text-muted-text">
-                          {seenCount > 0
-                            ? isGroupChat
-                              ? `${t("chat.seen")} (${seenCount})`
-                              : t("chat.seen")
-                            : t("chat.delivered")}
-                        </span>
+                      <div
+                        data-message-bubble="true"
+                        onClick={() =>
+                          setActiveMessageId((prev) => (prev === m.id ? null : m.id))
+                        }
+                        className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-all ${bubbleRadiusClass} ${
+                          highlightedMessageId === m.id
+                            ? "ring-[1.5px] ring-accent"
+                            : ""
+                        } ${
+                          isOwner
+                            ? status === "failed"
+                              ? "bg-primary text-primary-text opacity-45"
+                              : "bg-primary text-primary-text"
+                            : "bg-background-click text-text"
+                        }`}
+                      >
+                        {m.text}
+                      </div>
+
+                      {!isOwner && canReply && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartReply(m);
+                          }}
+                          title={t("chat.reply")}
+                          aria-label={t("chat.reply")}
+                          className={`p-1.5 rounded-full text-muted-text hover:text-text hover:bg-background transition-all flex-none ${
+                            isActive
+                              ? "opacity-100"
+                              : "opacity-0 group-hover/msg:opacity-100 focus:opacity-100"
+                          }`}
+                        >
+                          <Reply className="w-4 h-4" />
+                        </button>
                       )}
                     </div>
-                  )}
+
+                    {status === "sent" && timeLabel && (
+                      <span
+                        className={`text-xs text-muted-text overflow-hidden transition-all duration-150 ${
+                          isActive ? "max-h-5 mt-1 opacity-100" : "max-h-0 opacity-0"
+                        } ${isOwner ? "text-right" : "text-left ml-10"}`}
+                      >
+                        {timeLabel}
+                      </span>
+                    )}
+
+                    {(status === "failed" ||
+                      (status === "sent" && isLastOwnSent)) && (
+                      <div
+                        className={`flex items-center gap-2 mt-1 text-xs ${
+                          isOwner ? "justify-end" : "justify-start ml-10"
+                        }`}
+                      >
+                        {status === "failed" && (
+                          <>
+                            <span className="text-red-500">{t("chat.failed")}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRetry(m)}
+                              className="inline-flex items-center gap-1 text-primary hover:underline"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>{t("chat.retry")}</span>
+                            </button>
+                          </>
+                        )}
+
+                        {status === "sent" && isLastOwnSent && (
+                          <span className="text-muted-text">
+                            {seenCount > 0
+                              ? isGroupChat
+                                ? `${t("chat.seen")} (${seenCount})`
+                                : t("chat.seen")
+                              : t("chat.delivered")}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </Fragment>
             );
           })}
           </>
@@ -814,9 +1046,39 @@ export default function ChatPanel({
         <div ref={bottomRef} />
       </div>
 
-      <div className="p-3 border-t border-border flex flex-col gap-1.5">
-        <div className="flex gap-2">
+      <div className="border-t border-border flex flex-col">
+        {replyingTo && (
+          <div
+            ref={replyBarRef}
+            className="px-3 pt-2.5 pb-1.5 flex items-start justify-between gap-2 bg-surface"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-text truncate">
+                {owner_id != null &&
+                Number(replyingTo.senderId) === Number(owner_id)
+                  ? t("chat.replyingToSelf")
+                  : t("chat.replyingToUser", {
+                      name: getMemberName(replyingTo.senderId),
+                    })}
+              </div>
+              <div className="text-xs text-muted-text truncate mt-0.5">
+                {replyingTo.text}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyingTo(null)}
+              title={t("common.cancel")}
+              aria-label={t("common.cancel")}
+              className="p-1 rounded-md text-muted-text hover:text-text hover:bg-background transition-colors flex-none"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        <div className="p-3 flex gap-2">
           <input
+            ref={inputRef}
             value={message}
             placeholder={t("chat.placeholder")}
             onChange={(e) => handleInputChange(e.target.value)}
@@ -824,6 +1086,8 @@ export default function ChatPanel({
               if (e.key === "Enter") {
                 e.preventDefault();
                 handleSend();
+              } else if (e.key === "Escape" && replyingTo) {
+                setReplyingTo(null);
               }
             }}
             className="w-full px-3 py-2 rounded-md border border-border bg-surface text-text placeholder:text-muted-text text-base sm:text-sm outline-none"

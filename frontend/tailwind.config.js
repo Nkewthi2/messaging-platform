@@ -18,7 +18,8 @@ export default {
         accent: 'var(--accent)',
         'primary-text': 'var(--primary-text)',
         'muted-text': 'var(--muted-text)',
-        border: 'var(--border)'
+        border: 'var(--border)',
+        'reply-quote': 'var(--reply-quote)'
       },
       borderRadius: {
         sm: 'var(--radius-sm)',
