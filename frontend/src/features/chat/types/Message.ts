@@ -5,6 +5,7 @@ export interface Message {
   senderId: number;
   text: string;
   createdAt: string;
+  replyTo?: string | null;
   status?: MessageStatus;
   seenByUserIds?: number[];
 }

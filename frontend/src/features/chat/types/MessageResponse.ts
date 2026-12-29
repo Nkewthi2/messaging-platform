@@ -6,6 +6,7 @@ export interface MessageResponse {
   conversationId: number;
   createdAt: string;
   blocks: MessageBlockResponse[];
+  replyTo?: string | null;
   seenByUserIds?: number[];
 }
 

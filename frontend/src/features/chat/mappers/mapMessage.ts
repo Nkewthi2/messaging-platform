@@ -16,6 +16,7 @@ export const mapMessage = (
       b => b.type === "TEXT"
     )?.text ?? "",
   createdAt: message.createdAt,
+  replyTo: message.replyTo ?? null,
   status: "sent",
   seenByUserIds: message.seenByUserIds ?? [],
 });
