@@ -175,6 +175,47 @@ const formatLastSeen = (iso?: string | null) => {
   });
 };
 
+const formatSeenAtLabel = (iso?: string | null): string => {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const timePart = `${hh}:${mm}`;
+
+  if (isSameCalendarDay(date, now)) {
+    return timePart;
+  }
+
+  const locale = getLocale();
+  const diffDays = Math.floor(
+    (new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
+      new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) /
+      (24 * 60 * 60 * 1000)
+  );
+
+  if (diffDays > 0 && diffDays < 7) {
+    const viDays = [
+      "Chủ Nhật",
+      "Thứ Hai",
+      "Thứ Ba",
+      "Thứ Tư",
+      "Thứ Năm",
+      "Thứ Sáu",
+      "Thứ Bảy",
+    ];
+    const enDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const dayLabel =
+      locale === "vi" ? viDays[date.getDay()] : enDays[date.getDay()];
+    return `${dayLabel} ${timePart}`;
+  }
+
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mo} ${timePart}`;
+};
+
 export default function ChatPanel({
   owner_id,
   conversation,
@@ -1163,7 +1204,30 @@ export default function ChatPanel({
               : undefined;
             const senderName = sender?.displayName || sender?.username;
             const status = m.status ?? "sent";
-            const seenCount = (m.seenByUserIds ?? []).length;
+            const seenReaders = Array.from(
+              new Set(
+                (m.seenByUserIds ?? [])
+                  .map((uid) => Number(uid))
+                  .filter((uid) => owner_id == null || uid !== Number(owner_id))
+              )
+            ).map((uid) => {
+              const member = members.find((mem) => Number(mem.userId) === uid);
+              const readAt = m.seenAtByUserId?.[String(uid)] ?? null;
+              return {
+                userId: uid,
+                name: member?.displayName || member?.username || `#${uid}`,
+                avatar: member?.avatar ?? null,
+                readAt,
+              };
+            });
+            const seenCount = seenReaders.length;
+            const seenReaderNames = seenReaders.map((r) => r.name).join(", ");
+            const formatReaderLine = (reader: { name: string; readAt: string | null }) => {
+              const timeStr = formatSeenAtLabel(reader.readAt);
+              return timeStr
+                ? t("chat.seenByAt", { name: reader.name, time: timeStr })
+                : t("chat.seenByNames", { names: reader.name });
+            };
             const isLastOwnSent = isOwner && m.id === lastOwnSentMessageId;
             const isActive = activeMessageId === m.id;
             const bubbleRadiusClass = getBubbleRadiusClass(
@@ -1539,13 +1603,76 @@ export default function ChatPanel({
                         )}
 
                         {status === "sent" && isLastOwnSent && (
-                          <span className="text-muted-text">
-                            {seenCount > 0
-                              ? isGroupChat
-                                ? `${t("chat.seen")} (${seenCount})`
-                                : t("chat.seen")
-                              : t("chat.delivered")}
-                          </span>
+                          seenCount === 0 ? (
+                            <span className="text-muted-text">
+                              {t("chat.delivered")}
+                            </span>
+                          ) : !isGroupChat ? (
+                            <span className="relative group/seen text-muted-text cursor-default">
+                              {t("chat.seen")}
+                              {seenReaders[0] && (
+                                <span className="pointer-events-none absolute bottom-full right-0 mb-1.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-text text-surface text-xs font-medium shadow-lg opacity-0 group-hover/seen:opacity-100 transition-opacity z-30">
+                                  {formatReaderLine(seenReaders[0])}
+                                </span>
+                              )}
+                            </span>
+                          ) : otherMemberIds.length > 0 &&
+                            seenCount >= otherMemberIds.length ? (
+                            <span className="relative group/seen text-muted-text cursor-default">
+                              {t("chat.seenByEveryone")}
+                              <span className="pointer-events-none absolute bottom-full right-0 mb-1.5 flex flex-col gap-0.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-text text-surface text-xs font-medium shadow-lg opacity-0 group-hover/seen:opacity-100 transition-opacity z-30">
+                                {seenReaders.map((reader) => (
+                                  <span key={reader.userId}>
+                                    {formatReaderLine(reader)}
+                                  </span>
+                                ))}
+                              </span>
+                            </span>
+                          ) : seenCount > 3 ? (
+                            <div className="inline-flex items-center gap-1">
+                              <div className="flex items-center -space-x-1">
+                                {seenReaders.slice(0, 6).map((reader) => (
+                                  <div
+                                    key={reader.userId}
+                                    className="relative group/seen rounded-full ring-1 ring-surface cursor-default hover:z-10"
+                                  >
+                                    <UserAvatar
+                                      src={reader.avatar}
+                                      name={reader.name}
+                                      sizeClassName="w-4 h-4"
+                                      textClassName="text-[9px]"
+                                    />
+                                    <span className="pointer-events-none absolute bottom-full right-0 mb-1.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-text text-surface text-xs font-medium shadow-lg opacity-0 group-hover/seen:opacity-100 transition-opacity z-30">
+                                      {formatReaderLine(reader)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              {seenReaders.length > 6 && (
+                                <span className="relative group/seen text-[11px] text-muted-text cursor-default">
+                                  +{seenReaders.length - 6}
+                                  <span className="pointer-events-none absolute bottom-full right-0 mb-1.5 flex flex-col gap-0.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-text text-surface text-xs font-medium shadow-lg opacity-0 group-hover/seen:opacity-100 transition-opacity z-30">
+                                    {seenReaders.slice(6).map((reader) => (
+                                      <span key={reader.userId}>
+                                        {formatReaderLine(reader)}
+                                      </span>
+                                    ))}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="relative group/seen text-muted-text cursor-default">
+                              {seenReaderNames}
+                              <span className="pointer-events-none absolute bottom-full right-0 mb-1.5 flex flex-col gap-0.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-text text-surface text-xs font-medium shadow-lg opacity-0 group-hover/seen:opacity-100 transition-opacity z-30">
+                                {seenReaders.map((reader) => (
+                                  <span key={reader.userId}>
+                                    {formatReaderLine(reader)}
+                                  </span>
+                                ))}
+                              </span>
+                            </span>
+                          )
                         )}
                       </div>
                     )}

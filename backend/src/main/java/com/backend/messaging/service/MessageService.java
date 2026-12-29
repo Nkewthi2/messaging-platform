@@ -184,14 +184,24 @@ public class MessageService {
                 .filter(Objects::nonNull)
                 .toList();
 
-        Map<String, List<Long>> seenMap = messageIds.isEmpty()
-                ? Collections.emptyMap()
+        List<MessageReceipt> receipts = messageIds.isEmpty()
+                ? Collections.emptyList()
                 : messageReceiptRepository.findById_MessageIdIn(messageIds).stream()
                         .filter(r -> r.getReadAt() != null && r.getId() != null)
-                        .collect(Collectors.groupingBy(
-                                r -> r.getId().getMessageId(),
-                                Collectors.mapping(r -> r.getId().getUserId(), Collectors.toList())
-                        ));
+                        .toList();
+
+        Map<String, List<Long>> seenMap = receipts.stream()
+                .collect(Collectors.groupingBy(
+                        r -> r.getId().getMessageId(),
+                        Collectors.mapping(r -> r.getId().getUserId(), Collectors.toList())
+                ));
+
+        Map<String, Map<Long, LocalDateTime>> seenAtMap = new LinkedHashMap<>();
+        for (MessageReceipt r : receipts) {
+            seenAtMap
+                    .computeIfAbsent(r.getId().getMessageId(), k -> new LinkedHashMap<>())
+                    .put(r.getId().getUserId(), r.getReadAt());
+        }
 
         List<MessageDto> dtos = pageMessages.stream()
                 .map(m -> {
@@ -199,7 +209,16 @@ public class MessageService {
                             .filter(readerId -> !Objects.equals(readerId, m.getSenderId()))
                             .distinct()
                             .toList();
-                    return MessageDto.from(m, readers);
+                    Map<Long, LocalDateTime> rawSeenAt =
+                            seenAtMap.getOrDefault(m.getId(), Collections.emptyMap());
+                    Map<Long, LocalDateTime> filteredSeenAt = new LinkedHashMap<>();
+                    for (Long readerId : readers) {
+                        LocalDateTime readAt = rawSeenAt.get(readerId);
+                        if (readAt != null) {
+                            filteredSeenAt.put(readerId, readAt);
+                        }
+                    }
+                    return MessageDto.from(m, readers, filteredSeenAt);
                 })
                 .toList();
 

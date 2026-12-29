@@ -319,7 +319,12 @@ export const useChatMessages = (
         if (!event?.messageIds?.length || event.userId == null) return;
         useChatStore
           .getState()
-          .applyReadReceipt(conversationId, event.userId, event.messageIds);
+          .applyReadReceipt(
+            conversationId,
+            event.userId,
+            event.messageIds,
+            event.readAt
+          );
       }
     );
 
