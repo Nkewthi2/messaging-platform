@@ -30,6 +30,9 @@ const MESSAGE_GROUP_GAP_MS = 5 * 60 * 1000;
 const TIMESTAMP_DIVIDER_GAP_MS = 15 * 60 * 1000;
 const SWIPE_REPLY_THRESHOLD = 44;
 const SWIPE_REPLY_MAX = 68;
+const LONG_PRESS_DURATION_MS = 450;
+const LONG_PRESS_MOVE_TOLERANCE = 10;
+const MAX_MESSAGE_LENGTH = 2000;
 const LIKE_EMOJI = "👍";
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 
@@ -211,7 +214,12 @@ export default function ChatPanel({
   const [renaming, setRenaming] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
-  const [reactionBarMessageId, setReactionBarMessageId] = useState<string | null>(null);
+  const [reactionBarState, setReactionBarState] = useState<{
+    messageId: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const reactionBarMessageId = reactionBarState?.messageId ?? null;
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
   const [showInputEmojiPicker, setShowInputEmojiPicker] = useState(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -231,6 +239,8 @@ export default function ChatPanel({
     offset: number;
   } | null>(null);
   const suppressBubbleClickRef = useRef(false);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressTriggeredRef = useRef(false);
   const jumpAttemptsRef = useRef(0);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -266,7 +276,7 @@ export default function ChatPanel({
     setRenameError(null);
     setReplyingTo(null);
     setActiveMessageId(null);
-    setReactionBarMessageId(null);
+    setReactionBarState(null);
     setReactionPickerMessageId(null);
     setShowInputEmojiPicker(false);
     setHighlightedMessageId(null);
@@ -276,11 +286,20 @@ export default function ChatPanel({
       clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = null;
     }
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressTriggeredRef.current = false;
     pendingScrollRestoreRef.current = null;
     draftPromotionRef.current = null;
 
     return () => {
       stopTyping(conversationId);
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
     };
   }, [conversation.id, conversationId, title]);
 
@@ -297,12 +316,12 @@ export default function ChatPanel({
         return;
       }
       setActiveMessageId(null);
-      setReactionBarMessageId(null);
+      setReactionBarState(null);
       setShowInputEmojiPicker(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setReactionBarMessageId(null);
+        setReactionBarState(null);
         setReactionPickerMessageId(null);
         setShowInputEmojiPicker(false);
       }
@@ -369,6 +388,9 @@ export default function ChatPanel({
   }, [hasMore, isLoadingMore, loadOlderMessages]);
 
   const handleMessagesScroll = () => {
+    if (reactionBarState) {
+      setReactionBarState(null);
+    }
     const el = scrollContainerRef.current;
     if (!el || !hasMore || isLoadingMore) return;
     if (el.scrollTop < 80) {
@@ -433,10 +455,14 @@ export default function ChatPanel({
   }, [replyingTo]);
 
   const handleInputChange = (value: string) => {
-    setMessage(value);
+    const clamped =
+      value.length > MAX_MESSAGE_LENGTH
+        ? value.slice(0, MAX_MESSAGE_LENGTH)
+        : value;
+    setMessage(clamped);
     if (!conversationId) return;
 
-    const trimmed = value.trim();
+    const trimmed = clamped.trim();
     if (!trimmed) {
       stopTyping(conversationId);
       return;
@@ -603,10 +629,65 @@ export default function ChatPanel({
     [members]
   );
 
+  const openReactionBar = useCallback(
+    (
+      messageId: string,
+      isOwner: boolean,
+      anchorRect?: DOMRect | null,
+      pointer?: { x: number; y: number }
+    ) => {
+      const BAR_WIDTH = 248;
+      const BAR_HEIGHT = 44;
+      const containerRect = scrollContainerRef.current?.getBoundingClientRect();
+      const minTop = (containerRect?.top ?? 64) + 8;
+      const maxTop = Math.max(
+        minTop,
+        (containerRect?.bottom ?? window.innerHeight - 80) - BAR_HEIGHT - 8
+      );
+      const minLeft = (containerRect?.left ?? 8) + 8;
+      const maxLeft = Math.max(
+        minLeft,
+        (containerRect?.right ?? window.innerWidth - 8) - BAR_WIDTH - 8
+      );
+
+      let idealTop =
+        pointer != null
+          ? pointer.y - BAR_HEIGHT - 12
+          : anchorRect
+          ? anchorRect.top - BAR_HEIGHT - 8
+          : minTop;
+      if (idealTop < minTop) {
+        idealTop =
+          pointer != null
+            ? Math.min(maxTop, pointer.y + 16)
+            : minTop;
+      }
+      const clampedTop = Math.min(maxTop, Math.max(minTop, idealTop));
+
+      const idealLeft =
+        pointer != null
+          ? pointer.x - BAR_WIDTH / 2
+          : anchorRect
+          ? isOwner
+            ? anchorRect.right - BAR_WIDTH
+            : anchorRect.left
+          : minLeft;
+      const clampedLeft = Math.min(maxLeft, Math.max(minLeft, idealLeft));
+
+      setShowInputEmojiPicker(false);
+      setReactionBarState({
+        messageId,
+        top: clampedTop,
+        left: clampedLeft,
+      });
+    },
+    []
+  );
+
   const handleStartReply = (targetMessage: Message) => {
     setReplyingTo(targetMessage);
     setActiveMessageId(null);
-    setReactionBarMessageId(null);
+    setReactionBarState(null);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
@@ -669,6 +750,13 @@ export default function ChatPanel({
     });
   };
 
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
   const handleSwipePointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     targetMessage: Message,
@@ -679,6 +767,37 @@ export default function ChatPanel({
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const target = e.target;
     if (target instanceof Element && target.closest("button")) return;
+
+    clearLongPressTimer();
+    longPressTriggeredRef.current = false;
+
+    if (target instanceof Element && target.closest('[data-message-bubble="true"]')) {
+      const bubbleEl = target.closest('[data-message-bubble="true"]');
+      const pointerX = e.clientX;
+      const pointerY = e.clientY;
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressTriggeredRef.current = true;
+        suppressBubbleClickRef.current = true;
+        swipeDragRef.current = null;
+        setSwipeState(null);
+        window.getSelection()?.removeAllRanges();
+        setActiveMessageId(targetMessage.id);
+        openReactionBar(
+          targetMessage.id,
+          isOwner,
+          bubbleEl?.getBoundingClientRect() ?? null,
+          { x: pointerX, y: pointerY }
+        );
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          try {
+            navigator.vibrate(15);
+          } catch {
+            // ignore
+          }
+        }
+      }, LONG_PRESS_DURATION_MS);
+    }
 
     swipeDragRef.current = {
       id: targetMessage.id,
@@ -698,6 +817,13 @@ export default function ChatPanel({
 
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
+
+    if (
+      Math.abs(dx) > LONG_PRESS_MOVE_TOLERANCE ||
+      Math.abs(dy) > LONG_PRESS_MOVE_TOLERANCE
+    ) {
+      clearLongPressTimer();
+    }
 
     if (!drag.locked) {
       if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
@@ -735,6 +861,16 @@ export default function ChatPanel({
   };
 
   const finishSwipe = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    clearLongPressTimer();
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      suppressBubbleClickRef.current = true;
+      setTimeout(() => {
+        suppressBubbleClickRef.current = false;
+      }, 200);
+      return;
+    }
+
     const drag = swipeDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
 
@@ -1180,50 +1316,6 @@ export default function ChatPanel({
                           <div className="w-8 flex-none" />
                         ))}
 
-                      {isReactionBarOpen && canReply && (
-                        <div
-                          data-reaction-ui="true"
-                          onClick={(e) => e.stopPropagation()}
-                          className={`absolute bottom-full mb-1.5 z-30 flex items-center gap-0.5 px-1.5 py-1 rounded-full border border-border bg-surface shadow-lg ${
-                            isOwner ? "right-0" : "left-10"
-                          }`}
-                        >
-                          {QUICK_REACTIONS.map((emoji) => {
-                            const reacted = (m.reactions?.[emoji] ?? []).some(
-                              (uid) => owner_id != null && Number(uid) === Number(owner_id)
-                            );
-                            return (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => {
-                                  setReactionBarMessageId(null);
-                                  setActiveMessageId(null);
-                                  void handleToggleReaction(m, emoji);
-                                }}
-                                className={`w-7 h-7 rounded-full flex items-center justify-center text-base transition-transform hover:scale-125 ${
-                                  reacted ? "bg-primary/15" : "hover:bg-background"
-                                }`}
-                              >
-                                {emoji}
-                              </button>
-                            );
-                          })}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReactionBarMessageId(null);
-                              setReactionPickerMessageId(m.id);
-                            }}
-                            title={t("chat.moreReactions")}
-                            aria-label={t("chat.moreReactions")}
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-muted-text hover:text-text hover:bg-background transition-colors"
-                          >
-                            <Plus className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-
                       {isOwner && (
                         <div
                           data-reaction-ui="true"
@@ -1244,10 +1336,16 @@ export default function ChatPanel({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setShowInputEmojiPicker(false);
-                                  setReactionBarMessageId((prev) =>
-                                    prev === m.id ? null : m.id
-                                  );
+                                  if (reactionBarMessageId === m.id) {
+                                    setReactionBarState(null);
+                                  } else {
+                                    openReactionBar(
+                                      m.id,
+                                      true,
+                                      e.currentTarget.getBoundingClientRect(),
+                                      { x: e.clientX, y: e.clientY }
+                                    );
+                                  }
                                 }}
                                 title={t("chat.react")}
                                 aria-label={t("chat.react")}
@@ -1277,7 +1375,7 @@ export default function ChatPanel({
                           data-message-bubble="true"
                           onClick={() => {
                             if (suppressBubbleClickRef.current) return;
-                            setReactionBarMessageId(null);
+                            setReactionBarState(null);
                             setActiveMessageId((prev) =>
                               prev === m.id ? null : m.id
                             );
@@ -1288,7 +1386,17 @@ export default function ChatPanel({
                             window.getSelection()?.removeAllRanges();
                             void handleToggleReaction(m, LIKE_EMOJI);
                           }}
-                          className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-all ${bubbleRadiusClass} ${
+                          onContextMenu={(e) => {
+                            if (!canReply) return;
+                            if (
+                              longPressTriggeredRef.current ||
+                              longPressTimerRef.current !== null ||
+                              reactionBarMessageId === m.id
+                            ) {
+                              e.preventDefault();
+                            }
+                          }}
+                          className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer select-none sm:select-text transition-all ${bubbleRadiusClass} ${
                             highlightedMessageId === m.id
                               ? "ring-[1.5px] ring-accent"
                               : ""
@@ -1381,10 +1489,16 @@ export default function ChatPanel({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setShowInputEmojiPicker(false);
-                                  setReactionBarMessageId((prev) =>
-                                    prev === m.id ? null : m.id
-                                  );
+                                  if (reactionBarMessageId === m.id) {
+                                    setReactionBarState(null);
+                                  } else {
+                                    openReactionBar(
+                                      m.id,
+                                      false,
+                                      e.currentTarget.getBoundingClientRect(),
+                                      { x: e.clientX, y: e.clientY }
+                                    );
+                                  }
                                 }}
                                 title={t("chat.react")}
                                 aria-label={t("chat.react")}
@@ -1516,7 +1630,7 @@ export default function ChatPanel({
             data-emoji-input="true"
             onClick={(e) => {
               e.stopPropagation();
-              setReactionBarMessageId(null);
+              setReactionBarState(null);
               setShowInputEmojiPicker((prev) => !prev);
             }}
             title={t("chat.emoji")}
@@ -1530,22 +1644,36 @@ export default function ChatPanel({
           >
             <Smile className="w-5 h-5" />
           </button>
-          <input
-            ref={inputRef}
-            value={message}
-            placeholder={t("chat.placeholder")}
-            onChange={(e) => handleInputChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                setShowInputEmojiPicker(false);
-                handleSend();
-              } else if (e.key === "Escape" && replyingTo) {
-                setReplyingTo(null);
-              }
-            }}
-            className="w-full px-3 py-2 rounded-md border border-border bg-surface text-text placeholder:text-muted-text text-base sm:text-sm outline-none"
-          />
+          <div className="relative flex-1 min-w-0">
+            <input
+              ref={inputRef}
+              value={message}
+              maxLength={MAX_MESSAGE_LENGTH}
+              placeholder={t("chat.placeholder")}
+              onChange={(e) => handleInputChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  setShowInputEmojiPicker(false);
+                  handleSend();
+                } else if (e.key === "Escape" && replyingTo) {
+                  setReplyingTo(null);
+                }
+              }}
+              className="w-full px-3 py-2 rounded-md border border-border bg-surface text-text placeholder:text-muted-text text-base sm:text-sm outline-none"
+            />
+            {message.length >= Math.floor(MAX_MESSAGE_LENGTH * 0.8) && (
+              <span
+                className={`pointer-events-none absolute right-2.5 -top-5 text-[11px] font-medium ${
+                  message.length >= MAX_MESSAGE_LENGTH
+                    ? "text-red-500"
+                    : "text-muted-text"
+                }`}
+              >
+                {message.length}/{MAX_MESSAGE_LENGTH}
+              </span>
+            )}
+          </div>
           {message.trim() ? (
             <button
               type="button"
@@ -1572,6 +1700,53 @@ export default function ChatPanel({
           )}
         </div>
       </div>
+
+      {reactionBarState && (() => {
+        const targetMsg = messageById.get(reactionBarState.messageId);
+        if (!targetMsg) return null;
+        return (
+          <div
+            data-reaction-ui="true"
+            onClick={(e) => e.stopPropagation()}
+            style={{ top: reactionBarState.top, left: reactionBarState.left }}
+            className="fixed z-40 flex items-center gap-0.5 px-1.5 py-1 rounded-full border border-border bg-surface shadow-lg"
+          >
+            {QUICK_REACTIONS.map((emoji) => {
+              const reacted = (targetMsg.reactions?.[emoji] ?? []).some(
+                (uid) => owner_id != null && Number(uid) === Number(owner_id)
+              );
+              return (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => {
+                    setReactionBarState(null);
+                    setActiveMessageId(null);
+                    void handleToggleReaction(targetMsg, emoji);
+                  }}
+                  className={`w-7 h-7 rounded-full flex items-center justify-center text-base transition-transform hover:scale-125 ${
+                    reacted ? "bg-primary/15" : "hover:bg-background"
+                  }`}
+                >
+                  {emoji}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setReactionBarState(null);
+                setReactionPickerMessageId(targetMsg.id);
+              }}
+              title={t("chat.moreReactions")}
+              aria-label={t("chat.moreReactions")}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-muted-text hover:text-text hover:bg-background transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          </div>
+        );
+      })()}
 
       <div
         className={
