@@ -15,10 +15,12 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.message.MessageDto;
@@ -63,6 +65,8 @@ public class MessageService {
     @Autowired(required = false)
     TransactionTemplate transactionTemplate;
 
+    public static final int MAX_MESSAGE_TEXT_LENGTH = 2000;
+
     private record ConversationUpdateResult(
             ConversationDto conversationDto,
             List<Long> memberUserIds
@@ -77,6 +81,16 @@ public class MessageService {
         }
         if (request == null || request.getBlocks() == null || request.getBlocks().isEmpty()) {
             throw new IllegalArgumentException("Message blocks cannot be empty");
+        }
+        int totalTextLength = request.getBlocks().stream()
+                .filter(Objects::nonNull)
+                .map(b -> b.getText() == null ? 0 : b.getText().length())
+                .reduce(0, Integer::sum);
+        if (totalTextLength > MAX_MESSAGE_TEXT_LENGTH) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Tin nhắn không được vượt quá " + MAX_MESSAGE_TEXT_LENGTH + " ký tự."
+            );
         }
 
         Message message = Message.builder()

@@ -150,6 +150,19 @@ class MessageServiceTest {
     }
 
     @Test
+    void create_textTooLong_throwsBadRequest() {
+        SendMessageRequest req = new SendMessageRequest();
+        req.setBlocks(List.of(MessageBlock.builder()
+                .type(MessageBlockType.TEXT)
+                .text("a".repeat(MessageService.MAX_MESSAGE_TEXT_LENGTH + 1))
+                .build()));
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+
+        assertThatThrownBy(() -> messageService.create(10L, 1L, req))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
     void getByConversation_firstPageWithMoreMessages_returnsAscOrderAndNextCursor() {
         Instant t1 = Instant.parse("2026-12-28T10:00:00Z");
         Instant t2 = Instant.parse("2026-12-28T10:01:00Z");
