@@ -17,6 +17,7 @@ public class ConversationDto {
     private Long id;
     private String type;
     private String name;
+    private String avatar;
     private String lastMessageId;
     private String lastMessageText;
     private Instant lastMessageAt;

@@ -37,6 +37,9 @@ public class Conversation {
     
     @Column(length = 100)
     private String name;
+
+    @Column(columnDefinition = "TEXT")
+    private String avatar;
     
     @Column(name = "last_message_id", length = 64)
     private String lastMessageId; // MongoDB ObjectId reference

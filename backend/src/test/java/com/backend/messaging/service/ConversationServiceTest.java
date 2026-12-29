@@ -27,6 +27,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.conversation.ConversationMessageSearchDto;
 import com.backend.messaging.dto.conversation.CreateConversationRequest;
 import com.backend.messaging.model.Conversation;
 import com.backend.messaging.model.ConversationMember;
@@ -253,5 +254,92 @@ class ConversationServiceTest {
         assertThat(list.get(0).getId()).isEqualTo(2L);
         assertThat(list.get(0).getLastMessageText()).isEqualTo("new");
         assertThat(list.get(1).getId()).isEqualTo(1L);
+    }
+
+    @Test
+    void searchByMessage_blankQuery_returnsEmptyList() {
+        assertThat(conversationService.searchByMessage("   ")).isEmpty();
+    }
+
+    @Test
+    void searchByMessage_groupsMatchesByConversationAndCountsOccurrences() {
+        Conversation c1 = Conversation.builder().id(10L).type("PRIVATE").build();
+        Conversation c2 = Conversation.builder().id(20L).type("GROUP").build();
+
+        Instant t1 = Instant.parse("2026-12-29T10:00:00Z");
+        Instant t2 = Instant.parse("2026-12-29T10:05:00Z");
+        Instant t3 = Instant.parse("2026-12-29T09:00:00Z");
+
+        Message mLatestC1 = Message.builder().id("m2").conversationId(10L).senderId(2L).createdAt(t2)
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("Hẹn gặp ở cafe nhé").build()))
+                .build();
+        Message mOlderC1 = Message.builder().id("m1").conversationId(10L).senderId(1L).createdAt(t1)
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("Đi cafe không?").build()))
+                .build();
+        Message mC2 = Message.builder().id("m3").conversationId(20L).senderId(3L).createdAt(t3)
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("Cafe chiều nay").build()))
+                .build();
+
+        when(conversationRepository.findDistinctByMembers_User_Id(1L)).thenReturn(List.of(c1, c2));
+        when(messageRepository.searchByConversationIdsAndTextRegex(eq(List.of(10L, 20L)), any(), any()))
+                .thenReturn(List.of(mLatestC1, mOlderC1, mC2));
+
+        List<ConversationMessageSearchDto> results = conversationService.searchByMessage("cafe");
+
+        assertThat(results).hasSize(2);
+        assertThat(results.get(0).getConversationId()).isEqualTo(10L);
+        assertThat(results.get(0).getMatchedMessageId()).isEqualTo("m2");
+        assertThat(results.get(0).getMatchedText()).isEqualTo("Hẹn gặp ở cafe nhé");
+        assertThat(results.get(0).getMatchCount()).isEqualTo(2);
+        assertThat(results.get(1).getConversationId()).isEqualTo(20L);
+        assertThat(results.get(1).getMatchCount()).isEqualTo(1);
+    }
+
+    @Test
+    void updateAvatar_success_updatesAvatarAndBroadcastsToMembers() {
+        Conversation conv = Conversation.builder()
+                .id(10L)
+                .type("GROUP")
+                .name("Team")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(conversationRepository.save(any(Conversation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(memberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        ConversationDto dto = conversationService.updateAvatar(10L, "  data:image/webp;base64,abc  ");
+
+        assertThat(dto.getAvatar()).isEqualTo("data:image/webp;base64,abc");
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/1/conversations"), any(ConversationDto.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/2/conversations"), any(ConversationDto.class));
+    }
+
+    @Test
+    void updateAvatar_blankOrNull_clearsAvatar() {
+        Conversation conv = Conversation.builder()
+                .id(10L)
+                .type("PRIVATE")
+                .avatar("data:image/webp;base64,old")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(conversationRepository.save(any(Conversation.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(memberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        ConversationDto dto = conversationService.updateAvatar(10L, "   ");
+
+        assertThat(dto.getAvatar()).isNull();
+    }
+
+    @Test
+    void updateAvatar_nonMember_throwsAccessDenied() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(false);
+
+        assertThatThrownBy(() -> conversationService.updateAvatar(10L, "data:image/webp;base64,abc"))
+                .isInstanceOf(AccessDeniedException.class);
     }
 }

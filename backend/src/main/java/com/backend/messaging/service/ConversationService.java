@@ -3,17 +3,21 @@ package com.backend.messaging.service;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
@@ -22,12 +26,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.conversation.ConversationMessageSearchDto;
 import com.backend.messaging.dto.conversation.CreateConversationRequest;
 import com.backend.messaging.mapper.ConversationMapper;
 import com.backend.messaging.model.Conversation;
 import com.backend.messaging.model.ConversationMember;
 import com.backend.messaging.model.ConversationMemberId;
 import com.backend.messaging.model.Message;
+import com.backend.messaging.model.MessageBlock;
 import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
@@ -250,6 +256,120 @@ public class ConversationService {
         }
 
         return dto;
+    }
+
+    @Transactional
+    public ConversationDto updateAvatar(Long conversationId, String avatar) {
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+        if (user == null) {
+            throw new AccessDeniedException("Unauthenticated");
+        }
+        if (conversationId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation ID is required");
+        }
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, user.getId())) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
+
+        String trimmed = avatar == null ? "" : avatar.trim();
+        conversation.setAvatar(trimmed.isEmpty() ? null : trimmed);
+        conversation = conversationRepository.save(conversation);
+
+        Message lastMsg = conversation.getLastMessageId() != null
+                ? messageRepository.findById(conversation.getLastMessageId()).orElse(null)
+                : null;
+        ConversationDto dto = ConversationMapper.toDto(conversation, lastMsg);
+
+        List<Long> memberUserIds = memberRepository.findUserIdsByConversationId(conversationId);
+        for (Long memberUserId : memberUserIds) {
+            messagingTemplate.convertAndSend(
+                    "/topic/users/" + memberUserId + "/conversations",
+                    dto
+            );
+        }
+
+        return dto;
+    }
+
+    public List<ConversationMessageSearchDto> searchByMessage(String query) {
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+        if (user == null) {
+            return Collections.emptyList();
+        }
+
+        String trimmed = query == null ? "" : query.trim();
+        if (trimmed.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Long> userConversationIds = conversationRepository
+                .findDistinctByMembers_User_Id(user.getId())
+                .stream()
+                .map(Conversation::getId)
+                .filter(Objects::nonNull)
+                .toList();
+
+        if (userConversationIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        String escapedRegex = Pattern.quote(trimmed);
+        List<Message> matches = messageRepository.searchByConversationIdsAndTextRegex(
+                userConversationIds,
+                escapedRegex,
+                PageRequest.of(0, 100)
+        );
+
+        if (matches.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Map<Long, ConversationMessageSearchDto> grouped = new LinkedHashMap<>();
+        String lowerQuery = trimmed.toLowerCase();
+
+        for (Message msg : matches) {
+            Long convId = msg.getConversationId();
+            if (convId == null) continue;
+
+            ConversationMessageSearchDto existing = grouped.get(convId);
+            if (existing == null) {
+                String snippet = extractMatchedText(msg, lowerQuery);
+                grouped.put(convId, ConversationMessageSearchDto.builder()
+                        .conversationId(convId)
+                        .matchedMessageId(msg.getId())
+                        .matchedText(snippet)
+                        .matchedAt(msg.getCreatedAt())
+                        .matchCount(1)
+                        .build());
+            } else {
+                existing.setMatchCount(existing.getMatchCount() + 1);
+            }
+        }
+
+        return new ArrayList<>(grouped.values());
+    }
+
+    private String extractMatchedText(Message message, String lowerQuery) {
+        if (message.getBlocks() == null || message.getBlocks().isEmpty()) {
+            return "";
+        }
+        for (MessageBlock block : message.getBlocks()) {
+            if (block != null && block.getText() != null
+                    && block.getText().toLowerCase().contains(lowerQuery)) {
+                return block.getText();
+            }
+        }
+        MessageBlock first = message.getBlocks().get(0);
+        return first != null && first.getText() != null ? first.getText() : "";
     }
 
     private String effectiveName(User user) {

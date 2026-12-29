@@ -2,6 +2,7 @@ package com.backend.messaging.controller;
 
 import java.time.Instant;
 import java.util.Collections;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +50,17 @@ public class MessageController {
     ) {
         User user = extractUser(authentication);
         return messageService.getByConversation(conversationId, user.getId(), before, limit);
+    }
+
+    @GetMapping("/search")
+    public List<MessageDto> search(
+            @PathVariable Long conversationId,
+            @RequestParam(name = "q", defaultValue = "") String query,
+            @RequestParam(defaultValue = "50") Integer limit,
+            Authentication authentication
+    ) {
+        User user = extractUser(authentication);
+        return messageService.searchInConversation(conversationId, user.getId(), query, limit);
     }
 
     @PostMapping("/read")
