@@ -34,6 +34,7 @@ public class SecurityConfig {
         public SecurityFilterChain securityFilterChain(
                         HttpSecurity http,
                         JwtAuthenticationFilter jwtAuthFilter,
+                        RateLimitFilter rateLimitFilter,
                         AuthenticationProvider authenticationProvider
         ) throws Exception {
         return http
@@ -56,6 +57,7 @@ public class SecurityConfig {
                 )
                                 .authenticationProvider(authenticationProvider)
                                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                                .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class)
                                 .build();
         }
 
