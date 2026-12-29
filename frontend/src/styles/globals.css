@@ -25,6 +25,7 @@
 }
 @layer base {
 	:root {
+	color-scheme: light;
 	/* Core palette */
 	--text: #0f172a;
 	--background: #f8fafc;
@@ -39,6 +40,7 @@
 	--primary-text: #ffffff;
 	--muted-text: #475569;
 	--border: #cbd5e1;
+	--reply-quote: #edf2f7;
 
 	--radius-sm: 6px;
 	--radius-md: 10px;
@@ -48,6 +50,7 @@
 	}
 
 	.dark {
+	color-scheme: dark;
 	/* Facebook / Messenger inspired dark palette */
 	--text: #e4e6eb;
 	--background: #18191a;
@@ -63,6 +66,7 @@
 	--primary-text: #ffffff;
 	--muted-text: #b0b3b8;
 	--border: #3e4042;
+	--reply-quote: #303132;
 
 	--shadow-soft: 0 12px 28px rgba(0, 0, 0, 0.5);
 
@@ -78,5 +82,28 @@
 	select option {
 		background-color: var(--surface);
 		color: var(--text);
+	}
+
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--border) transparent;
+	}
+
+	*::-webkit-scrollbar {
+		width: 6px;
+		height: 6px;
+	}
+
+	*::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	*::-webkit-scrollbar-thumb {
+		background-color: var(--border);
+		border-radius: 9999px;
+	}
+
+	*::-webkit-scrollbar-thumb:hover {
+		background-color: var(--muted-text);
 	}
 }
