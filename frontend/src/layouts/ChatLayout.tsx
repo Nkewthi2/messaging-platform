@@ -3,6 +3,7 @@ import type { Conversation } from "../features/chat/types/Conversation";
 import Header from "../components/Header";
 import ChatList from "../features/chat/components/ChatList";
 import ChatPanel from "../features/chat/components/ChatPanel";
+import ChatInfoPanel from "../features/chat/components/ChatInfoPanel";
 import websocketService from "../features/chat/services/websocket.service";
 import { useState, useEffect } from "react";
 import { AlertCircle, RotateCcw } from "lucide-react";
@@ -28,6 +29,11 @@ export default function ChatLayout({ children }: Props) {
   }, [token]);
 
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
+  const [isInfoOpen, setIsInfoOpen] = useState(false);
+  const [jumpToMessage, setJumpToMessage] = useState<{
+    id: string;
+    token: number;
+  } | null>(null);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [connectionError, setConnectionError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -91,7 +97,11 @@ export default function ChatLayout({ children }: Props) {
 
         <main
           className={`${
-            selectedConversation ? "block" : "hidden md:block"
+            selectedConversation
+              ? isInfoOpen
+                ? "hidden md:block"
+                : "block"
+              : "hidden md:block"
           } flex-1 min-w-0 min-h-0`}
         >
           <div className="h-full border border-border rounded-[12px] bg-surface flex flex-col overflow-hidden">
@@ -99,7 +109,14 @@ export default function ChatLayout({ children }: Props) {
               <ChatPanel
                 owner_id={currentUserId ?? undefined}
                 conversation={selectedConversation}
-                onBack={() => setSelectedConversation(null)}
+                isInfoOpen={isInfoOpen}
+                jumpToMessage={jumpToMessage}
+                onToggleInfo={() => setIsInfoOpen((prev) => !prev)}
+                onBack={() => {
+                  setIsInfoOpen(false);
+                  setJumpToMessage(null);
+                  setSelectedConversation(null);
+                }}
                 onConversationRenamed={setSelectedConversation}
                 onDraftPromoted={setSelectedConversation}
               />
@@ -110,6 +127,27 @@ export default function ChatLayout({ children }: Props) {
             )}
           </div>
         </main>
+
+        {selectedConversation && (
+          <aside
+            className={`${
+              isInfoOpen ? "block" : "hidden md:block"
+            } w-full md:w-72 lg:w-80 flex-none min-h-0`}
+          >
+            <div className="h-full border border-border rounded-[12px] bg-surface overflow-hidden">
+              <ChatInfoPanel
+                conversation={selectedConversation}
+                currentUserId={currentUserId}
+                onCloseMobile={() => setIsInfoOpen(false)}
+                onConversationUpdated={setSelectedConversation}
+                onSelectSearchMessage={(msg) => {
+                  setJumpToMessage({ id: msg.id, token: Date.now() });
+                  setIsInfoOpen(false);
+                }}
+              />
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );

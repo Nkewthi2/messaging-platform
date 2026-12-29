@@ -189,4 +189,39 @@ class MessageServiceTest {
 
         assertThat(event).isNull();
     }
+
+    @Test
+    void searchInConversation_success_returnsMatchingMessages() {
+        Message m1 = Message.builder()
+                .id("m2")
+                .conversationId(10L)
+                .senderId(2L)
+                .createdAt(Instant.parse("2026-12-29T10:05:00Z"))
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("Hẹn gặp ở cafe").build()))
+                .build();
+
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(messageRepository.searchByConversationIdsAndTextRegex(eq(List.of(10L)), any(), any(Pageable.class)))
+                .thenReturn(List.of(m1));
+
+        List<MessageDto> results = messageService.searchInConversation(10L, 1L, "cafe", 50);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).getId()).isEqualTo("m2");
+    }
+
+    @Test
+    void searchInConversation_blankQuery_returnsEmptyList() {
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+
+        assertThat(messageService.searchInConversation(10L, 1L, "   ", 50)).isEmpty();
+    }
+
+    @Test
+    void searchInConversation_nonMember_throwsAccessDenied() {
+        when(conversationMemberRepository.existsByConversation_IdAndUser_Id(10L, 99L)).thenReturn(false);
+
+        assertThatThrownBy(() -> messageService.searchInConversation(10L, 99L, "cafe", 50))
+                .isInstanceOf(AccessDeniedException.class);
+    }
 }

@@ -9,11 +9,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.backend.messaging.dto.conversation.CreateConversationRequest;
 import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.conversation.ConversationMessageSearchDto;
 import com.backend.messaging.dto.conversation.RenameConversationRequest;
+import com.backend.messaging.dto.conversation.UpdateConversationAvatarRequest;
 import com.backend.messaging.service.ConversationService;
 
 @RestController
@@ -31,11 +34,26 @@ public class ConversationController {
         return conversationService.getAll();
     }
 
+    @GetMapping("/search")
+    public List<ConversationMessageSearchDto> searchByMessage(
+            @RequestParam(name = "q", required = false, defaultValue = "") String query
+    ) {
+        return conversationService.searchByMessage(query);
+    }
+
     @PutMapping("/{conversationId}/name")
     public ConversationDto rename(
             @PathVariable Long conversationId,
             @RequestBody RenameConversationRequest request
     ) {
         return conversationService.rename(conversationId, request != null ? request.getName() : null);
+    }
+
+    @PutMapping("/{conversationId}/avatar")
+    public ConversationDto updateAvatar(
+            @PathVariable Long conversationId,
+            @RequestBody UpdateConversationAvatarRequest request
+    ) {
+        return conversationService.updateAvatar(conversationId, request != null ? request.getAvatar() : null);
     }
 }

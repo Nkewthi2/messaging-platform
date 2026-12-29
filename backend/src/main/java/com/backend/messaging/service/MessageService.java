@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -170,6 +171,35 @@ public class MessageService {
                 .hasMore(hasMore)
                 .nextCursor(nextCursor)
                 .build();
+    }
+
+    public List<MessageDto> searchInConversation(Long conversationId, Long userId, String query, Integer limit) {
+        if (conversationId == null || userId == null) {
+            throw new IllegalArgumentException("conversationId and userId are required");
+        }
+        if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        String trimmed = query == null ? "" : query.trim();
+        if (trimmed.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        int pageSize = (limit == null || limit <= 0)
+                ? 50
+                : Math.min(limit, MAX_PAGE_SIZE);
+        String escapedRegex = Pattern.quote(trimmed);
+
+        List<Message> matches = messageRepository.searchByConversationIdsAndTextRegex(
+                List.of(conversationId),
+                escapedRegex,
+                PageRequest.of(0, pageSize)
+        );
+
+        return matches.stream()
+                .map(m -> MessageDto.from(m, Collections.emptyList()))
+                .toList();
     }
 
     @Transactional

@@ -29,6 +29,7 @@ public final class ConversationMapper {
                 .id(conversation.getId())
                 .type(conversation.getType())
                 .name(conversation.getName())
+                .avatar(conversation.getAvatar())
                 .lastMessageId(conversation.getLastMessageId())
                 .lastMessageText(extractPreviewText(lastMessage))
                 .lastMessageAt(lastMessage != null ? lastMessage.getCreatedAt() : null)

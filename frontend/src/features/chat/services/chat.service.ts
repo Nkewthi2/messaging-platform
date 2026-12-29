@@ -1,6 +1,7 @@
 import {
   conversation_chat,
   markConversationReadApi,
+  searchMessagesInConversationApi,
   sendMessageApi,
 } from "../api";
 import websocketService from "./websocket.service";
@@ -31,6 +32,19 @@ export const getMessages = async (
     hasMore: Boolean(response.hasMore),
     nextCursor: response.nextCursor ?? null,
   };
+};
+
+export const searchMessagesInConversation = async (
+  conversationId: number,
+  query: string,
+  limit = 50
+): Promise<Message[]> => {
+  const response = await searchMessagesInConversationApi(
+    conversationId,
+    query,
+    limit
+  );
+  return (response ?? []).map(mapMessage);
 };
 
 export const sendMessage = async (request: SendMessage): Promise<Message> => {
