@@ -39,6 +39,7 @@ import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
 import com.backend.messaging.repository.MessageRepository;
 import com.backend.messaging.repository.UserRepository;
+import com.backend.messaging.util.NameSanitizer;
 
 import jakarta.transaction.Transactional;
 
@@ -124,7 +125,7 @@ public class ConversationService {
                         .orElseThrow(() -> new IllegalArgumentException("User not found: " + memberId)))
                 .toList();
 
-        String conversationName = request.getName() != null ? request.getName().trim() : "";
+        String conversationName = NameSanitizer.sanitize(request.getName());
         if ("GROUP".equalsIgnoreCase(type) && conversationName.isEmpty()) {
             List<String> allMemberNames = new java.util.ArrayList<>();
             allMemberNames.add(effectiveName(ownerUser));
@@ -228,9 +229,12 @@ public class ConversationService {
             throw new AccessDeniedException("User is not a member of this conversation");
         }
 
-        String trimmed = newName == null ? "" : newName.trim();
+        String trimmed = NameSanitizer.sanitize(newName);
         if (trimmed.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation name cannot be empty");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Tên hội thoại không hợp lệ."
+            );
         }
         if (trimmed.length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation name must be at most 100 characters");
@@ -423,9 +427,8 @@ public class ConversationService {
     }
 
     private String effectiveName(User user) {
-        return (user.getDisplayName() != null && !user.getDisplayName().isBlank())
-                ? user.getDisplayName().trim()
-                : user.getUsername();
+        String sanitized = NameSanitizer.sanitize(user.getDisplayName());
+        return !sanitized.isEmpty() ? sanitized : user.getUsername();
     }
 
     private Instant sortInstant(ConversationDto dto) {

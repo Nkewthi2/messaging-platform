@@ -22,6 +22,7 @@ import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
 import com.backend.messaging.repository.MessageRepository;
 import com.backend.messaging.repository.UserRepository;
+import com.backend.messaging.util.NameSanitizer;
 
 import lombok.RequiredArgsConstructor;
 
@@ -68,11 +69,17 @@ public class UserService {
 
         if (request != null) {
             if (request.getDisplayName() != null) {
-                String trimmedName = request.getDisplayName().trim();
-                if (trimmedName.length() > 100) {
+                String sanitizedName = NameSanitizer.sanitize(request.getDisplayName());
+                if (sanitizedName.isEmpty()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "Tên người dùng không hợp lệ."
+                    );
+                }
+                if (sanitizedName.length() > 100) {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Display name must be at most 100 characters");
                 }
-                user.setDisplayName(trimmedName.isEmpty() ? user.getUsername() : trimmedName);
+                user.setDisplayName(sanitizedName);
             }
 
             if (request.getAvatar() != null) {
@@ -126,8 +133,9 @@ public class UserService {
     }
 
     private UserInfo toUserInfo(User user) {
-        String effectiveDisplayName = (user.getDisplayName() != null && !user.getDisplayName().isBlank())
-                ? user.getDisplayName()
+        String sanitizedDisplayName = NameSanitizer.sanitize(user.getDisplayName());
+        String effectiveDisplayName = !sanitizedDisplayName.isEmpty()
+                ? sanitizedDisplayName
                 : user.getUsername();
 
         return UserInfo.builder()
