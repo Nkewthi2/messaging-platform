@@ -89,9 +89,10 @@ export default function ProfilePage() {
     setError(null);
     setSuccess(false);
 
-    const trimmedName = displayName.trim();
+    const INVISIBLE_RE = /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0]+/g;
+    const trimmedName = displayName.replace(INVISIBLE_RE, "").trim();
     if (!trimmedName) {
-      setError("Tên người dùng không được để trống.");
+      setError("Tên người dùng không hợp lệ.");
       return;
     }
 
