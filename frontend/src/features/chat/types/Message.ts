@@ -8,4 +8,5 @@ export interface Message {
   replyTo?: string | null;
   status?: MessageStatus;
   seenByUserIds?: number[];
+  reactions?: Record<string, number[]>;
 }

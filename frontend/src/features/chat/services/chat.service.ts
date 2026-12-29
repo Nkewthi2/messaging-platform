@@ -3,6 +3,7 @@ import {
   markConversationReadApi,
   searchMessagesInConversationApi,
   sendMessageApi,
+  toggleMessageReactionApi,
 } from "../api";
 import websocketService from "./websocket.service";
 import { mapMessage } from "../mappers/mapMessage";
@@ -73,4 +74,12 @@ export const sendTypingStatus = (conversationId: number, typing: boolean) => {
     conversationId,
     typing,
   });
+};
+
+export const toggleMessageReaction = async (
+  conversationId: number,
+  messageId: string,
+  emoji: string
+) => {
+  return toggleMessageReactionApi(conversationId, messageId, emoji);
 };

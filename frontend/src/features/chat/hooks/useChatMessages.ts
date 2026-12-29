@@ -17,6 +17,12 @@ type MessageReadEvent = {
   readAt: string;
 };
 
+type MessageReactionEvent = {
+  conversationId: number;
+  messageId: string;
+  reactions: Record<string, number[]>;
+};
+
 type TypingEvent = {
   conversationId: number;
   userId: number;
@@ -54,8 +60,17 @@ export const useChatMessages = (
   const [initialError, setInitialError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [lastUpdateReason, setLastUpdateReason] =
-    useState<MessageUpdateReason>(null);
+  const [lastUpdate, setLastUpdate] = useState<{
+    reason: MessageUpdateReason;
+    seq: number;
+  }>({ reason: null, seq: 0 });
+
+  const markUpdateReason = useCallback((reason: MessageUpdateReason) => {
+    setLastUpdate((prev) => ({
+      reason,
+      seq: reason ? prev.seq + 1 : prev.seq,
+    }));
+  }, []);
 
   const messages = conversationId
     ? cachedEntry?.messages ?? EMPTY_MESSAGES
@@ -76,7 +91,7 @@ export const useChatMessages = (
 
   const appendMessage = useCallback(
     (incoming: Message) => {
-      setLastUpdateReason("append");
+      markUpdateReason("append");
       if (conversationId) {
         useChatStore.getState().appendMessage(conversationId, incoming);
         return;
@@ -88,19 +103,19 @@ export const useChatMessages = (
         return [...prev, incoming];
       });
     },
-    [conversationId]
+    [conversationId, markUpdateReason]
   );
 
   const addOptimisticMessage = useCallback(
     (tempMessage: Message) => {
-      setLastUpdateReason("append");
+      markUpdateReason("append");
       if (conversationId) {
         useChatStore.getState().addOptimisticMessage(conversationId, tempMessage);
         return;
       }
       setDraftMessages((prev) => [...prev, tempMessage]);
     },
-    [conversationId]
+    [conversationId, markUpdateReason]
   );
 
   const resolveOptimisticMessage = useCallback(
@@ -167,7 +182,7 @@ export const useChatMessages = (
         .getState()
         .prependOlderMessages(targetConvId, page);
       if (prepended) {
-        setLastUpdateReason("prepend");
+        markUpdateReason("prepend");
       }
       return prepended;
     } catch (err) {
@@ -196,7 +211,7 @@ export const useChatMessages = (
     if (!conversationId) {
       setDraftMessages([]);
       setIsLoadingInitial(false);
-      setLastUpdateReason(null);
+      markUpdateReason(null);
       return;
     }
 
@@ -220,7 +235,7 @@ export const useChatMessages = (
     if (existing && reloadTick === 0) {
       store.touchConversationCache(conversationId);
       setIsLoadingInitial(false);
-      setLastUpdateReason("initial");
+      markUpdateReason("initial");
       markUnreadIfNeeded(existing.messages);
 
       const lastCachedId = getLastPersistedMessageId(existing.messages);
@@ -240,7 +255,7 @@ export const useChatMessages = (
             .getState()
             .mergeLatestMessages(conversationId, page);
           if (hadNew) {
-            setLastUpdateReason("append");
+            markUpdateReason("append");
           }
           markUnreadIfNeeded(page.messages);
         })
@@ -257,13 +272,13 @@ export const useChatMessages = (
 
     let cancelled = false;
     setIsLoadingInitial(true);
-    setLastUpdateReason(null);
+    markUpdateReason(null);
 
     getMessages(conversationId, { limit: PAGE_SIZE })
       .then((page) => {
         if (cancelled) return;
         useChatStore.getState().setConversationMessages(conversationId, page);
-        setLastUpdateReason("initial");
+        markUpdateReason("initial");
         setInitialError(null);
         setIsLoadingInitial(false);
         markUnreadIfNeeded(page.messages);
@@ -305,6 +320,20 @@ export const useChatMessages = (
         useChatStore
           .getState()
           .applyReadReceipt(conversationId, event.userId, event.messageIds);
+      }
+    );
+
+    const unsubReactions = websocketService.subscribe(
+      `/topic/conversations/${conversationId}/reactions`,
+      (event: MessageReactionEvent) => {
+        if (!event?.messageId) return;
+        useChatStore
+          .getState()
+          .applyMessageReaction(
+            conversationId,
+            event.messageId,
+            event.reactions ?? {}
+          );
       }
     );
 
@@ -356,6 +385,7 @@ export const useChatMessages = (
     return () => {
       unsubMessages?.();
       unsubReceipts?.();
+      unsubReactions?.();
       unsubTyping?.();
       typingTimersRef.current.forEach((timer) => clearTimeout(timer));
       typingTimersRef.current.clear();
@@ -370,7 +400,8 @@ export const useChatMessages = (
     isLoadingMore,
     initialError,
     loadMoreError,
-    lastUpdateReason,
+    lastUpdateReason: lastUpdate.reason,
+    lastUpdateSeq: lastUpdate.seq,
     reloadInitial,
     loadOlderMessages,
     addOptimisticMessage,

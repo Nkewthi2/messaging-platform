@@ -19,4 +19,5 @@ export const mapMessage = (
   replyTo: message.replyTo ?? null,
   status: "sent",
   seenByUserIds: message.seenByUserIds ?? [],
+  reactions: message.reactions ?? {},
 });

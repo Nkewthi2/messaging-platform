@@ -6,6 +6,7 @@ export interface Conversation {
   name: string;
   avatar?: string | null;
   customAvatar?: string | null;
+  quickEmoji?: string | null;
   lastMessageId: string | null;
   lastMessageText?: string | null;
   lastMessageAt?: string | null;

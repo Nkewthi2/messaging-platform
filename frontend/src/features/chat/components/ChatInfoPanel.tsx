@@ -16,9 +16,14 @@ import { searchMessagesInConversation } from "../services/chat.service";
 import {
   renameConversation,
   updateConversationAvatar,
+  updateConversationEmoji,
 } from "../services/conversation.service";
 import type { Conversation } from "../types/Conversation";
 import type { Message } from "../types/Message";
+import EmojiPicker from "./EmojiPicker";
+
+const DEFAULT_QUICK_EMOJI = "👍";
+const QUICK_EMOJI_PRESETS = ["👍", "❤️", "😂", "🔥", "🎉", "👏", "😮", "😢", "🙏", "💯"] as const;
 
 const highlightSearchText = (text: string, query: string) => {
   const trimmed = query.trim();
@@ -97,16 +102,24 @@ export default function ChatInfoPanel({
   const [searchResults, setSearchResults] = useState<Message[]>([]);
   const [searching, setSearching] = useState(false);
 
+  const [isEmojiModalOpen, setIsEmojiModalOpen] = useState(false);
+  const [savingEmoji, setSavingEmoji] = useState(false);
+  const [emojiError, setEmojiError] = useState<string | null>(null);
+
+  const currentQuickEmoji = conversation.quickEmoji?.trim() || DEFAULT_QUICK_EMOJI;
+
   useEffect(() => {
     setIsRenameModalOpen(false);
     setIsAvatarModalOpen(false);
     setIsSearchModalOpen(false);
+    setIsEmojiModalOpen(false);
     setSearchQuery("");
     setSearchResults([]);
     setSearching(false);
     setNameInput(conversation.name ?? "");
     setNameError(null);
     setAvatarError(null);
+    setEmojiError(null);
     setCropSource(null);
   }, [conversation.id, conversation.name]);
 
@@ -266,6 +279,37 @@ export default function ChatInfoPanel({
     }
   };
 
+  const handleSelectQuickEmoji = async (emoji: string) => {
+    if (savingEmoji) return;
+    const trimmed = emoji.trim();
+    if (!trimmed) return;
+
+    if (isDraft) {
+      onConversationUpdated({
+        ...conversation,
+        quickEmoji: trimmed,
+      });
+      setIsEmojiModalOpen(false);
+      return;
+    }
+
+    setSavingEmoji(true);
+    setEmojiError(null);
+    try {
+      const updated = await updateConversationEmoji(
+        conversation.id,
+        trimmed,
+        currentUserId
+      );
+      onConversationUpdated(updated);
+      setIsEmojiModalOpen(false);
+    } catch {
+      setEmojiError(t("common.error"));
+    } finally {
+      setSavingEmoji(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-surface">
       <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between gap-2">
@@ -352,6 +396,25 @@ export default function ChatInfoPanel({
                 <ChevronRight className="w-4 h-4 text-muted-text flex-none" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setEmojiError(null);
+                setIsEmojiModalOpen(true);
+              }}
+              className="w-full flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-lg text-sm text-text hover:bg-background transition-colors text-left"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-background flex items-center justify-center flex-none text-base leading-none">
+                  {currentQuickEmoji}
+                </span>
+                <span className="font-medium truncate">
+                  {t("chat.changeQuickEmoji")}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-muted-text flex-none" />
+            </button>
 
             <button
               type="button"
@@ -694,6 +757,66 @@ export default function ChatInfoPanel({
           </div>
         </div>
       )}
+
+      {/* Quick Emoji Picker Modal (pre-mounted & hidden for instant open) */}
+      <div
+        className={
+          isEmojiModalOpen
+            ? "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            : "hidden"
+        }
+        onClick={() => !savingEmoji && setIsEmojiModalOpen(false)}
+      >
+        <div
+          className="w-full max-w-sm rounded-2xl border border-border bg-surface p-4 shadow-xl flex flex-col gap-3 max-h-[90dvh]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-semibold text-text">
+              {t("chat.changeQuickEmoji")}
+            </h3>
+            <button
+              type="button"
+              disabled={savingEmoji}
+              onClick={() => setIsEmojiModalOpen(false)}
+              aria-label={t("common.close")}
+              className="p-1 rounded-md text-muted-text hover:bg-background"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <p className="text-xs text-muted-text">
+            {t("chat.quickEmojiHint")}
+          </p>
+
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_EMOJI_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                disabled={savingEmoji}
+                onClick={() => void handleSelectQuickEmoji(preset)}
+                className={`w-9 h-9 rounded-full flex items-center justify-center text-lg transition-transform hover:scale-110 ${
+                  currentQuickEmoji === preset
+                    ? "bg-primary/15 ring-1 ring-primary"
+                    : "bg-background hover:bg-background-click"
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+
+          {emojiError && (
+            <p className="text-xs text-red-500">{emojiError}</p>
+          )}
+
+          <div className="overflow-auto rounded-xl flex justify-center">
+            <EmojiPicker onSelect={(emoji) => void handleSelectQuickEmoji(emoji)} />
+          </div>
+        </div>
+      </div>
 
       <AvatarCropModal
         imageSrc={cropSource}

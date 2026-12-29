@@ -71,6 +71,16 @@ export const updateConversationAvatarApi = async (
   return response.data;
 };
 
+export const updateConversationEmojiApi = async (
+  conversationId: number,
+  emoji: string | null
+): Promise<ConversationReponse> => {
+  const response = await api.put(`/conversation/${conversationId}/emoji`, {
+    emoji,
+  });
+  return response.data;
+};
+
 export const searchUsersApi = async (
   query: string
 ): Promise<UserSearchResult[]> => {
@@ -122,8 +132,26 @@ export const sendMessageApi = async (
   return response.data;
 };
 
+export interface MessageReactionResponse {
+  conversationId: number;
+  messageId: string;
+  reactions: Record<string, number[]>;
+}
+
 export const markConversationReadApi = async (conversationId: number) => {
   const response = await api.post(`/conversations/${conversationId}/messages/read`);
+  return response.data;
+};
+
+export const toggleMessageReactionApi = async (
+  conversationId: number,
+  messageId: string,
+  emoji: string
+): Promise<MessageReactionResponse> => {
+  const response = await api.post(
+    `/conversations/${conversationId}/messages/${encodeURIComponent(messageId)}/reactions`,
+    { emoji }
+  );
   return response.data;
 };
 

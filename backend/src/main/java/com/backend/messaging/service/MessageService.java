@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,10 +18,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
 import com.backend.messaging.dto.message.MessageDto;
 import com.backend.messaging.dto.message.MessagePageDto;
+import com.backend.messaging.dto.message.MessageReactionEvent;
 import com.backend.messaging.dto.message.MessageReadEvent;
 import com.backend.messaging.dto.message.SendMessageRequest;
 import com.backend.messaging.dto.message.TypingEvent;
@@ -57,7 +60,14 @@ public class MessageService {
     @Autowired
     SimpMessagingTemplate messagingTemplate;
 
-    @Transactional
+    @Autowired(required = false)
+    TransactionTemplate transactionTemplate;
+
+    private record ConversationUpdateResult(
+            ConversationDto conversationDto,
+            List<Long> memberUserIds
+    ) {}
+
     public Message create(Long conversationId, Long senderId, SendMessageRequest request) {
         if (conversationId == null || senderId == null) {
             throw new IllegalArgumentException("conversationId and senderId are required");
@@ -78,8 +88,33 @@ public class MessageService {
                 .createdAt(Instant.now())
                 .build();
 
+        // Save to MongoDB outside any PostgreSQL transaction so we don't hold a DB connection during Mongo I/O
         Message saved = messageRepository.save(message);
 
+        // Only wrap the PostgreSQL update + DTO mapping in a short transaction
+        ConversationUpdateResult updateResult = (transactionTemplate != null)
+                ? transactionTemplate.execute(status -> updateConversationLastMessage(conversationId, saved))
+                : updateConversationLastMessage(conversationId, saved);
+
+        // Broadcast over WebSocket after PostgreSQL has committed
+        messagingTemplate.convertAndSend(
+            "/topic/conversations/" + saved.getConversationId(),
+            MessageDto.from(saved, Collections.emptyList())
+        );
+
+        if (updateResult != null) {
+            for (Long memberUserId : updateResult.memberUserIds()) {
+                messagingTemplate.convertAndSend(
+                    "/topic/users/" + memberUserId + "/conversations",
+                    updateResult.conversationDto()
+                );
+            }
+        }
+
+        return saved;
+    }
+
+    private ConversationUpdateResult updateConversationLastMessage(Long conversationId, Message saved) {
         ConversationDto updatedConversation = conversationRepository.findById(conversationId)
                 .map(conversation -> {
                     conversation.setLastMessageId(saved.getId());
@@ -88,23 +123,13 @@ public class MessageService {
                 })
                 .orElse(null);
 
-        messagingTemplate.convertAndSend(
-            "/topic/conversations/" + saved.getConversationId(),
-            MessageDto.from(saved, Collections.emptyList())
-        );
-
-        if (updatedConversation != null) {
-            List<Long> memberUserIds =
-                    conversationMemberRepository.findUserIdsByConversationId(conversationId);
-            for (Long memberUserId : memberUserIds) {
-                messagingTemplate.convertAndSend(
-                    "/topic/users/" + memberUserId + "/conversations",
-                    updatedConversation
-                );
-            }
+        if (updatedConversation == null) {
+            return null;
         }
 
-        return saved;
+        List<Long> memberUserIds =
+                conversationMemberRepository.findUserIdsByConversationId(conversationId);
+        return new ConversationUpdateResult(updatedConversation, memberUserIds);
     }
 
     private static final int DEFAULT_PAGE_SIZE = 30;
@@ -314,5 +339,68 @@ public class MessageService {
                 );
             }
         }
+    }
+
+    public MessageReactionEvent toggleReaction(
+            Long conversationId,
+            String messageId,
+            Long userId,
+            String emoji
+    ) {
+        if (conversationId == null || userId == null || messageId == null || messageId.isBlank()) {
+            throw new IllegalArgumentException("conversationId, messageId and userId are required");
+        }
+        String trimmedEmoji = emoji == null ? "" : emoji.trim();
+        if (trimmedEmoji.isEmpty() || trimmedEmoji.length() > 32) {
+            throw new IllegalArgumentException("Valid emoji is required");
+        }
+        if (!conversationMemberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        Message message = messageRepository.findById(messageId)
+                .filter(m -> Objects.equals(m.getConversationId(), conversationId))
+                .orElseThrow(() -> new IllegalArgumentException("Message not found: " + messageId));
+
+        Map<String, List<Long>> nextReactions = new LinkedHashMap<>();
+        if (message.getReactions() != null) {
+            message.getReactions().forEach((k, v) -> {
+                if (k != null && v != null && !v.isEmpty()) {
+                    nextReactions.put(k, new ArrayList<>(v));
+                }
+            });
+        }
+
+        boolean alreadySameEmoji = nextReactions.containsKey(trimmedEmoji)
+                && nextReactions.get(trimmedEmoji).stream().anyMatch(id -> Objects.equals(id, userId));
+
+        // Remove any previous reaction by this user on this message (1 reaction per user)
+        List<String> emptyKeys = new ArrayList<>();
+        nextReactions.forEach((key, list) -> {
+            list.removeIf(id -> Objects.equals(id, userId));
+            if (list.isEmpty()) {
+                emptyKeys.add(key);
+            }
+        });
+        emptyKeys.forEach(nextReactions::remove);
+
+        if (!alreadySameEmoji) {
+            nextReactions.computeIfAbsent(trimmedEmoji, k -> new ArrayList<>()).add(userId);
+        }
+
+        message.setReactions(nextReactions);
+        messageRepository.save(message);
+
+        MessageReactionEvent event = MessageReactionEvent.builder()
+                .conversationId(conversationId)
+                .messageId(messageId)
+                .reactions(nextReactions)
+                .build();
+
+        messagingTemplate.convertAndSend(
+                "/topic/conversations/" + conversationId + "/reactions",
+                event
+        );
+        return event;
     }
 }
