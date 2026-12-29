@@ -320,7 +320,7 @@ class ConversationServiceTest {
     void updateAvatar_blankOrNull_clearsAvatar() {
         Conversation conv = Conversation.builder()
                 .id(10L)
-                .type("PRIVATE")
+                .type("GROUP")
                 .avatar("data:image/webp;base64,old")
                 .createdAt(LocalDateTime.now())
                 .build();
@@ -333,6 +333,22 @@ class ConversationServiceTest {
         ConversationDto dto = conversationService.updateAvatar(10L, "   ");
 
         assertThat(dto.getAvatar()).isNull();
+    }
+
+    @Test
+    void updateAvatar_privateConversation_throwsBadRequest() {
+        Conversation conv = Conversation.builder()
+                .id(10L)
+                .type("PRIVATE")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+
+        assertThatThrownBy(() -> conversationService.updateAvatar(10L, "data:image/webp;base64,abc"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
     @Test

@@ -20,13 +20,17 @@ export const mapConversation = (
         members.map((m) => m.displayName || m.username).join(", ")
       : customName || members.map((m) => m.displayName || m.username).join(", ");
 
-  const customAvatar = conversation.avatar?.trim() || null;
+  const customAvatar =
+    conversation.type === "GROUP" ? conversation.avatar?.trim() || null : null;
 
   return {
     id: conversation.id,
     type: conversation.type,
     name: displayName || `Conversation #${conversation.id}`,
-    avatar: customAvatar || otherMember?.avatar || null,
+    avatar:
+      conversation.type === "GROUP"
+        ? customAvatar
+        : otherMember?.avatar ?? null,
     customAvatar,
     lastMessageId: conversation.lastMessageId,
     lastMessageText: conversation.lastMessageText ?? null,
