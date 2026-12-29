@@ -277,6 +277,13 @@ public class ConversationService {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
 
+        if (!"GROUP".equalsIgnoreCase(conversation.getType())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Only group conversations can change avatar"
+            );
+        }
+
         String trimmed = avatar == null ? "" : avatar.trim();
         conversation.setAvatar(trimmed.isEmpty() ? null : trimmed);
         conversation = conversationRepository.save(conversation);

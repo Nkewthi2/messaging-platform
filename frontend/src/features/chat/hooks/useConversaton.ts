@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getConversations } from "../services/conversation.service";
 import websocketService from "../services/websocket.service";
 import { mapConversation } from "../mappers/mapConversation";
+import { useChatStore } from "../chat.store";
 import type { Conversation } from "../types/Conversation";
 import type { ConversationReponse } from "../types/ConversationResponse";
 
@@ -17,21 +18,15 @@ type UserTypingEvent = {
   typing: boolean;
 };
 
-const sortTimestamp = (c: Conversation): number => {
-  const raw = c.lastMessageAt ?? c.createdAt;
-  const ts = raw ? Date.parse(raw) : 0;
-  return Number.isNaN(ts) ? 0 : ts;
-};
-
-const sortConversations = (list: Conversation[]): Conversation[] =>
-  [...list].sort((a, b) => sortTimestamp(b) - sortTimestamp(a));
-
 export const useConversation = (
   currentUserId?: number | null,
   refreshKey = 0
 ) => {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const conversations = useChatStore((s) => s.conversations);
+  const conversationsLoaded = useChatStore((s) => s.conversationsLoaded);
+  const storeUpsertConversation = useChatStore((s) => s.upsertConversation);
+
+  const [isLoading, setIsLoading] = useState(!conversationsLoaded);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [typingByConversation, setTypingByConversation] = useState<
@@ -45,25 +40,35 @@ export const useConversation = (
     setReloadTick((prev) => prev + 1);
   }, []);
 
-  const upsertConversation = useCallback((incoming: Conversation) => {
-    setConversations((prev) => {
-      const exists = prev.some((c) => c.id === incoming.id);
-      const next = exists
-        ? prev.map((c) => (c.id === incoming.id ? incoming : c))
-        : [incoming, ...prev];
-      return sortConversations(next);
-    });
-  }, []);
+  const upsertConversation = useCallback(
+    (incoming: Conversation) => {
+      storeUpsertConversation(incoming);
+    },
+    [storeUpsertConversation]
+  );
 
   useEffect(() => {
+    if (currentUserId == null) {
+      return;
+    }
+
+    const alreadyLoaded = useChatStore.getState().conversationsLoaded;
+    if (alreadyLoaded && refreshKey === 0 && reloadTick === 0) {
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
     let cancelled = false;
-    setIsLoading(true);
+    if (!alreadyLoaded) {
+      setIsLoading(true);
+    }
     setError(null);
 
     getConversations(currentUserId)
       .then((data) => {
         if (!cancelled) {
-          setConversations(sortConversations(data));
+          useChatStore.getState().setConversations(data);
           setError(null);
           setIsLoading(false);
         }

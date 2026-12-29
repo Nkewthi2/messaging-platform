@@ -26,6 +26,8 @@ type Props = {
 
 const MESSAGE_GROUP_GAP_MS = 5 * 60 * 1000;
 const TIMESTAMP_DIVIDER_GAP_MS = 15 * 60 * 1000;
+const SWIPE_REPLY_THRESHOLD = 44;
+const SWIPE_REPLY_MAX = 68;
 
 const isSameCalendarDay = (a: Date, b: Date): boolean =>
   a.getFullYear() === b.getFullYear() &&
@@ -195,7 +197,7 @@ export default function ChatPanel({
     addOptimisticMessage,
     resolveOptimisticMessage,
     markOptimisticStatus,
-  } = useChatMessages(conversationId, owner_id);
+  } = useChatMessages(conversationId, owner_id, conversation.lastMessageId);
 
   const [message, setMessage] = useState("");
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
@@ -206,6 +208,21 @@ export default function ChatPanel({
   const [activeMessageId, setActiveMessageId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
+  const [swipeState, setSwipeState] = useState<{
+    id: string;
+    offset: number;
+  } | null>(null);
+  const swipeDragRef = useRef<{
+    id: string;
+    message: Message;
+    isOwner: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    locked: "horizontal" | "vertical" | null;
+    offset: number;
+  } | null>(null);
+  const suppressBubbleClickRef = useRef(false);
   const jumpAttemptsRef = useRef(0);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -547,6 +564,106 @@ export default function ChatPanel({
     });
   };
 
+  const handleSwipePointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    targetMessage: Message,
+    isOwner: boolean,
+    canReply: boolean
+  ) => {
+    if (!canReply) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const target = e.target;
+    if (target instanceof Element && target.closest("button")) return;
+
+    swipeDragRef.current = {
+      id: targetMessage.id,
+      message: targetMessage,
+      isOwner,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      locked: null,
+      offset: 0,
+    };
+  };
+
+  const handleSwipePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = swipeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+
+    if (!drag.locked) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        drag.locked = "vertical";
+        return;
+      }
+      // Only lock horizontal swipe in the reply direction:
+      // own messages swipe left (dx < 0), received messages swipe right (dx > 0)
+      if ((drag.isOwner && dx >= 0) || (!drag.isOwner && dx <= 0)) {
+        drag.locked = "vertical";
+        return;
+      }
+      drag.locked = "horizontal";
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if pointer capture is unavailable
+      }
+    }
+
+    if (drag.locked !== "horizontal") return;
+
+    const directed = drag.isOwner ? Math.min(0, dx) : Math.max(0, dx);
+    const abs = Math.abs(directed);
+    const damped =
+      abs <= SWIPE_REPLY_THRESHOLD
+        ? abs
+        : SWIPE_REPLY_THRESHOLD + (abs - SWIPE_REPLY_THRESHOLD) * 0.35;
+    const clamped = Math.min(SWIPE_REPLY_MAX, damped);
+    const nextOffset = drag.isOwner ? -clamped : clamped;
+
+    drag.offset = nextOffset;
+    setSwipeState({ id: drag.id, offset: nextOffset });
+  };
+
+  const finishSwipe = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const drag = swipeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const didHorizontalSwipe =
+      drag.locked === "horizontal" && Math.abs(drag.offset) > 6;
+    const shouldReply =
+      !cancelled &&
+      drag.locked === "horizontal" &&
+      Math.abs(drag.offset) >= SWIPE_REPLY_THRESHOLD;
+    const targetMsg = drag.message;
+
+    swipeDragRef.current = null;
+    setSwipeState(null);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    if (didHorizontalSwipe) {
+      suppressBubbleClickRef.current = true;
+      setTimeout(() => {
+        suppressBubbleClickRef.current = false;
+      }, 120);
+    }
+
+    if (shouldReply) {
+      handleStartReply(targetMsg);
+    }
+  };
+
   const latestMessage = messages[messages.length - 1];
   const lastOwnSentMessageId =
     latestMessage &&
@@ -839,6 +956,13 @@ export default function ChatPanel({
               : null;
 
             const canReply = status === "sent" && !m.id.startsWith("temp-");
+            const swipeOffset = swipeState?.id === m.id ? swipeState.offset : 0;
+            const isSwipingThis = swipeOffset !== 0;
+            const swipeProgress = Math.min(
+              1,
+              Math.abs(swipeOffset) / SWIPE_REPLY_THRESHOLD
+            );
+            const swipeReady = Math.abs(swipeOffset) >= SWIPE_REPLY_THRESHOLD;
 
             return (
               <Fragment key={m.id}>
@@ -849,16 +973,51 @@ export default function ChatPanel({
                 )}
                 <div
                   data-message-id={m.id}
-                  className={`group/msg flex ${
+                  onPointerDown={(e) =>
+                    handleSwipePointerDown(e, m, isOwner, canReply)
+                  }
+                  onPointerMove={handleSwipePointerMove}
+                  onPointerUp={(e) => finishSwipe(e, false)}
+                  onPointerCancel={(e) => finishSwipe(e, true)}
+                  className={`group/msg relative flex touch-pan-y ${
+                    isSwipingThis ? "select-none" : ""
+                  } ${
                     highlightedMessageId === m.id ? "relative z-20" : ""
                   } ${m.replyTo ? "mt-2" : ""} ${
                     sameAsNext ? "mb-0.5" : "mb-3"
                   } ${isOwner ? "justify-end" : "justify-start"}`}
                 >
+                  {isSwipingThis && (
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        opacity: swipeProgress,
+                        transform: `translateY(-50%) scale(${
+                          0.6 + swipeProgress * 0.45
+                        })`,
+                      }}
+                      className={`pointer-events-none absolute top-1/2 ${
+                        isOwner ? "right-2" : "left-2"
+                      } w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                        swipeReady
+                          ? "bg-primary text-primary-text"
+                          : "bg-background-click text-muted-text"
+                      }`}
+                    >
+                      <Reply className="w-4 h-4" />
+                    </div>
+                  )}
                   <div
+                    style={
+                      isSwipingThis
+                        ? { transform: `translateX(${swipeOffset}px)` }
+                        : undefined
+                    }
                     className={`max-w-[85%] sm:max-w-[72%] min-w-0 flex flex-col ${
-                      isOwner ? "items-end" : "items-start"
-                    }`}
+                      isSwipingThis
+                        ? ""
+                        : "transition-transform duration-150 ease-out"
+                    } ${isOwner ? "items-end" : "items-start"}`}
                   >
                     {!isOwner && senderName && (
                       <span
@@ -931,9 +1090,12 @@ export default function ChatPanel({
 
                       <div
                         data-message-bubble="true"
-                        onClick={() =>
-                          setActiveMessageId((prev) => (prev === m.id ? null : m.id))
-                        }
+                        onClick={() => {
+                          if (suppressBubbleClickRef.current) return;
+                          setActiveMessageId((prev) =>
+                            prev === m.id ? null : m.id
+                          );
+                        }}
                         className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer transition-all ${bubbleRadiusClass} ${
                           highlightedMessageId === m.id
                             ? "ring-[1.5px] ring-accent"

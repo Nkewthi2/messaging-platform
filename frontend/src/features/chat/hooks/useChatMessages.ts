@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getMessages, markConversationRead } from "../services/chat.service";
 import websocketService from "../services/websocket.service";
 import { mapMessage } from "../mappers/mapMessage";
+import { useChatStore } from "../chat.store";
 import type { Message } from "../types/Message";
 
 export type TypingUser = {
@@ -24,16 +25,30 @@ type TypingEvent = {
 };
 
 const PAGE_SIZE = 30;
+const EMPTY_MESSAGES: Message[] = [];
 
 export type MessageUpdateReason = "initial" | "append" | "prepend" | null;
 
+const getLastPersistedMessageId = (messages: Message[]): string | null => {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const item = messages[i];
+    if (item.id && !item.id.startsWith("temp-")) {
+      return item.id;
+    }
+  }
+  return null;
+};
+
 export const useChatMessages = (
   conversationId?: string,
-  currentUserId?: number
+  currentUserId?: number,
+  expectedLastMessageId?: string | null
 ) => {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const cachedEntry = useChatStore((s) =>
+    conversationId ? s.messagesByConversationId[conversationId] : undefined
+  );
+  const [draftMessages, setDraftMessages] = useState<Message[]>([]);
   const [typingUsers, setTypingUsers] = useState<TypingUser[]>([]);
-  const [hasMore, setHasMore] = useState(false);
   const [isLoadingInitial, setIsLoadingInitial] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [initialError, setInitialError] = useState<string | null>(null);
@@ -42,11 +57,15 @@ export const useChatMessages = (
   const [lastUpdateReason, setLastUpdateReason] =
     useState<MessageUpdateReason>(null);
 
+  const messages = conversationId
+    ? cachedEntry?.messages ?? EMPTY_MESSAGES
+    : draftMessages;
+  const hasMore = conversationId ? cachedEntry?.hasMore ?? false : false;
+
   const reloadInitial = useCallback(() => {
     setReloadTick((prev) => prev + 1);
   }, []);
 
-  const nextCursorRef = useRef<string | null>(null);
   const loadingMoreRef = useRef(false);
   const activeConversationIdRef = useRef<string | undefined>(conversationId);
   const typingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(
@@ -55,36 +74,44 @@ export const useChatMessages = (
 
   activeConversationIdRef.current = conversationId;
 
-  const appendMessage = useCallback((incoming: Message) => {
-    setLastUpdateReason("append");
-    setMessages((prev) => {
-      if (incoming.id && prev.some((item) => item.id === incoming.id)) {
-        return prev;
+  const appendMessage = useCallback(
+    (incoming: Message) => {
+      setLastUpdateReason("append");
+      if (conversationId) {
+        useChatStore.getState().appendMessage(conversationId, incoming);
+        return;
       }
-      const optimisticIdx = prev.findIndex(
-        (item) =>
-          item.status === "sending" &&
-          item.id.startsWith("temp-") &&
-          Number(item.senderId) === Number(incoming.senderId) &&
-          item.text === incoming.text
-      );
-      if (optimisticIdx !== -1) {
-        const next = [...prev];
-        next[optimisticIdx] = incoming;
-        return next;
-      }
-      return [...prev, incoming];
-    });
-  }, []);
+      setDraftMessages((prev) => {
+        if (incoming.id && prev.some((item) => item.id === incoming.id)) {
+          return prev;
+        }
+        return [...prev, incoming];
+      });
+    },
+    [conversationId]
+  );
 
-  const addOptimisticMessage = useCallback((tempMessage: Message) => {
-    setLastUpdateReason("append");
-    setMessages((prev) => [...prev, tempMessage]);
-  }, []);
+  const addOptimisticMessage = useCallback(
+    (tempMessage: Message) => {
+      setLastUpdateReason("append");
+      if (conversationId) {
+        useChatStore.getState().addOptimisticMessage(conversationId, tempMessage);
+        return;
+      }
+      setDraftMessages((prev) => [...prev, tempMessage]);
+    },
+    [conversationId]
+  );
 
   const resolveOptimisticMessage = useCallback(
     (tempId: string, saved: Message) => {
-      setMessages((prev) => {
+      if (conversationId) {
+        useChatStore
+          .getState()
+          .resolveOptimisticMessage(conversationId, tempId, saved);
+        return;
+      }
+      setDraftMessages((prev) => {
         const alreadyHasSaved = prev.some((item) => item.id === saved.id);
         if (alreadyHasSaved) {
           return prev.filter((item) => item.id !== tempId);
@@ -92,25 +119,33 @@ export const useChatMessages = (
         return prev.map((item) => (item.id === tempId ? saved : item));
       });
     },
-    []
+    [conversationId]
   );
 
   const markOptimisticStatus = useCallback(
     (tempId: string, status: "sending" | "failed") => {
-      setMessages((prev) =>
+      if (conversationId) {
+        useChatStore
+          .getState()
+          .markOptimisticStatus(conversationId, tempId, status);
+        return;
+      }
+      setDraftMessages((prev) =>
         prev.map((item) => (item.id === tempId ? { ...item, status } : item))
       );
     },
-    []
+    [conversationId]
   );
 
   const loadOlderMessages = useCallback(async (): Promise<boolean> => {
     const targetConvId = activeConversationIdRef.current;
-    if (
-      !targetConvId ||
-      !nextCursorRef.current ||
-      loadingMoreRef.current
-    ) {
+    if (!targetConvId || loadingMoreRef.current) {
+      return false;
+    }
+
+    const entry = useChatStore.getState().messagesByConversationId[targetConvId];
+    const cursor = entry?.nextCursor;
+    if (!cursor) {
       return false;
     }
 
@@ -120,7 +155,7 @@ export const useChatMessages = (
 
     try {
       const page = await getMessages(targetConvId, {
-        before: nextCursorRef.current,
+        before: cursor,
         limit: PAGE_SIZE,
       });
 
@@ -128,23 +163,13 @@ export const useChatMessages = (
         return false;
       }
 
-      nextCursorRef.current = page.nextCursor;
-      setHasMore(page.hasMore);
-
-      if (page.messages.length > 0) {
+      const prepended = useChatStore
+        .getState()
+        .prependOlderMessages(targetConvId, page);
+      if (prepended) {
         setLastUpdateReason("prepend");
-        setMessages((prev) => {
-          const existingIds = new Set(prev.map((item) => item.id));
-          const uniqueOlder = page.messages.filter(
-            (item) => !existingIds.has(item.id)
-          );
-          if (uniqueOlder.length === 0) return prev;
-          return [...uniqueOlder, ...prev];
-        });
-        return true;
       }
-
-      return false;
+      return prepended;
     } catch (err) {
       console.error("Failed to load older messages:", err);
       if (activeConversationIdRef.current === targetConvId) {
@@ -163,46 +188,85 @@ export const useChatMessages = (
     typingTimersRef.current.forEach((timer) => clearTimeout(timer));
     typingTimersRef.current.clear();
     setTypingUsers([]);
-    nextCursorRef.current = null;
     loadingMoreRef.current = false;
-    setHasMore(false);
     setIsLoadingMore(false);
     setInitialError(null);
     setLoadMoreError(null);
-    setLastUpdateReason(null);
 
     if (!conversationId) {
-      setMessages([]);
+      setDraftMessages([]);
       setIsLoadingInitial(false);
+      setLastUpdateReason(null);
       return;
     }
 
+    const store = useChatStore.getState();
+    const existing = store.messagesByConversationId[conversationId];
+
+    const markUnreadIfNeeded = (list: Message[]) => {
+      if (currentUserId == null) return;
+      const hasUnreadIncoming = list.some(
+        (m) =>
+          Number(m.senderId) !== Number(currentUserId) &&
+          !(m.seenByUserIds ?? []).some(
+            (id) => Number(id) === Number(currentUserId)
+          )
+      );
+      if (hasUnreadIncoming) {
+        markConversationRead(Number(conversationId));
+      }
+    };
+
+    if (existing && reloadTick === 0) {
+      store.touchConversationCache(conversationId);
+      setIsLoadingInitial(false);
+      setLastUpdateReason("initial");
+      markUnreadIfNeeded(existing.messages);
+
+      const lastCachedId = getLastPersistedMessageId(existing.messages);
+      const needsSync =
+        Boolean(expectedLastMessageId) && expectedLastMessageId !== lastCachedId;
+
+      if (!needsSync) {
+        return;
+      }
+
+      // Stale-While-Revalidate: keep cached messages visible while silently syncing latest page
+      let cancelled = false;
+      getMessages(conversationId, { limit: PAGE_SIZE })
+        .then((page) => {
+          if (cancelled) return;
+          const hadNew = useChatStore
+            .getState()
+            .mergeLatestMessages(conversationId, page);
+          if (hadNew) {
+            setLastUpdateReason("append");
+          }
+          markUnreadIfNeeded(page.messages);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            console.error("Background message sync failed:", err);
+          }
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
     let cancelled = false;
-    setMessages([]);
     setIsLoadingInitial(true);
+    setLastUpdateReason(null);
 
     getMessages(conversationId, { limit: PAGE_SIZE })
       .then((page) => {
         if (cancelled) return;
+        useChatStore.getState().setConversationMessages(conversationId, page);
         setLastUpdateReason("initial");
-        setMessages(page.messages);
-        setHasMore(page.hasMore);
-        nextCursorRef.current = page.nextCursor;
         setInitialError(null);
         setIsLoadingInitial(false);
-
-        if (currentUserId != null) {
-          const hasUnreadIncoming = page.messages.some(
-            (m) =>
-              Number(m.senderId) !== Number(currentUserId) &&
-              !(m.seenByUserIds ?? []).some(
-                (id) => Number(id) === Number(currentUserId)
-              )
-          );
-          if (hasUnreadIncoming) {
-            markConversationRead(Number(conversationId));
-          }
-        }
+        markUnreadIfNeeded(page.messages);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -214,7 +278,7 @@ export const useChatMessages = (
     return () => {
       cancelled = true;
     };
-  }, [conversationId, currentUserId, reloadTick]);
+  }, [conversationId, currentUserId, expectedLastMessageId, reloadTick]);
 
   useEffect(() => {
     if (!conversationId) return;
@@ -238,21 +302,9 @@ export const useChatMessages = (
       `/topic/conversations/${conversationId}/receipts`,
       (event: MessageReadEvent) => {
         if (!event?.messageIds?.length || event.userId == null) return;
-        const readSet = new Set(event.messageIds);
-        setMessages((prev) =>
-          prev.map((m) => {
-            if (!readSet.has(m.id)) return m;
-            if (Number(m.senderId) === Number(event.userId)) return m;
-            const existing = m.seenByUserIds ?? [];
-            if (existing.some((id) => Number(id) === Number(event.userId))) {
-              return m;
-            }
-            return {
-              ...m,
-              seenByUserIds: [...existing, event.userId],
-            };
-          })
-        );
+        useChatStore
+          .getState()
+          .applyReadReceipt(conversationId, event.userId, event.messageIds);
       }
     );
 

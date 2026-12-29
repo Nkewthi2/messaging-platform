@@ -9,6 +9,7 @@ import { useState, useEffect } from "react";
 import { AlertCircle, RotateCcw } from "lucide-react";
 import { api } from "../services/api/client";
 import { useAuthStore } from "../features/auth/auth.store";
+import { useChatStore } from "../features/chat/chat.store";
 import { t } from "../i18n";
 import { useLocale } from "../i18n/useLocale";
 
@@ -34,26 +35,31 @@ export default function ChatLayout({ children }: Props) {
     id: string;
     token: number;
   } | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const currentUserId = useChatStore((s) => s.currentUserId);
+  const currentUserLoaded = useChatStore((s) => s.currentUserLoaded);
   const [connectionError, setConnectionError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    if (currentUserLoaded && currentUserId != null && refreshKey === 0) {
+      setConnectionError(false);
+      return;
+    }
+
     let mounted = true;
     setConnectionError(false);
     api.get('/users/me')
       .then(resp => {
         if (!mounted) return;
-        setCurrentUserId(resp.data?.id ?? null);
+        useChatStore.getState().setCurrentUserId(resp.data?.id ?? null);
         setConnectionError(false);
       })
       .catch(() => {
         if (!mounted) return;
-        setCurrentUserId(null);
         setConnectionError(true);
       });
     return () => { mounted = false };
-  }, [refreshKey]);
+  }, [currentUserLoaded, currentUserId, refreshKey]);
 
   const handleRetryConnection = () => {
     setRefreshKey((prev) => prev + 1);

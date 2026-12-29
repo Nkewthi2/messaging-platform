@@ -31,7 +31,7 @@ export const vi = {
   "auth.error.network": "Không thể kết nối máy chủ. Vui lòng thử lại.",
   "chat.title": "Tin nhắn",
   "chat.newConversation": "Tạo đoạn chat",
-  "chat.search": "Tìm đoạn chat hoặc tin nhắn...",
+  "chat.search": "Tìm kiếm",
   "chat.searchConversationsHeading": "Đoạn chat",
   "chat.searchMessagesHeading": "Tin nhắn",
   "chat.searchNoResults": "Không tìm thấy kết quả phù hợp.",

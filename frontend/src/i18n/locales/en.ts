@@ -31,7 +31,7 @@ export const en = {
   "auth.error.network": "Unable to connect to server. Please try again.",
   "chat.title": "Messages",
   "chat.newConversation": "New conversation",
-  "chat.search": "Search chats or messages...",
+  "chat.search": "Search",
   "chat.searchConversationsHeading": "Conversations",
   "chat.searchMessagesHeading": "Messages",
   "chat.searchNoResults": "No matching results found.",

@@ -335,21 +335,23 @@ export default function ChatInfoPanel({
               <ChevronRight className="w-4 h-4 text-muted-text flex-none" />
             </button>
 
-            <button
-              type="button"
-              onClick={openAvatarModal}
-              className="w-full flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-lg text-sm text-text hover:bg-background transition-colors text-left"
-            >
-              <span className="flex items-center gap-2.5 min-w-0">
-                <span className="w-8 h-8 rounded-full bg-background flex items-center justify-center flex-none text-muted-text">
-                  <ImageIcon className="w-4 h-4" />
+            {isGroup && (
+              <button
+                type="button"
+                onClick={openAvatarModal}
+                className="w-full flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-lg text-sm text-text hover:bg-background transition-colors text-left"
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-full bg-background flex items-center justify-center flex-none text-muted-text">
+                    <ImageIcon className="w-4 h-4" />
+                  </span>
+                  <span className="font-medium truncate">
+                    {t("chat.changeAvatar")}
+                  </span>
                 </span>
-                <span className="font-medium truncate">
-                  {t("chat.changeAvatar")}
-                </span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-muted-text flex-none" />
-            </button>
+                <ChevronRight className="w-4 h-4 text-muted-text flex-none" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -493,7 +495,7 @@ export default function ChatInfoPanel({
       )}
 
       {/* Avatar Popup Modal */}
-      {isAvatarModalOpen && (
+      {isGroup && isAvatarModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           onClick={() => !savingAvatar && setIsAvatarModalOpen(false)}
