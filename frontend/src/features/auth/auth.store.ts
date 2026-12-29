@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { setAuthToken, setUnauthorizedHandler } from "../../services/api/client";
+import { useChatStore } from "../chat/chat.store";
 
 type AuthStore = {
   token: string | null;
@@ -27,6 +28,7 @@ export const useAuthStore = create<AuthStore>((set) => ({
       } else {
         localStorage.removeItem("token");
         setAuthToken(undefined);
+        useChatStore.getState().clearCache();
       }
     } catch (e) {
       // ignore

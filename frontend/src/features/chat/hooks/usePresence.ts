@@ -1,14 +1,42 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { getUsersPresenceApi, type UserPresence } from "../api";
 import websocketService from "../services/websocket.service";
+import { useChatStore, type PresenceMap } from "../chat.store";
 
-export type PresenceMap = Record<
-  number,
-  { online: boolean; lastSeen: string | null }
->;
+export type { PresenceMap };
+
+const inFlightPresenceIds = new Set<number>();
+let presenceSubscriberCount = 0;
+let unsubscribePresenceTopic: (() => void) | null = null;
+
+const retainPresenceSubscription = () => {
+  presenceSubscriberCount += 1;
+  if (presenceSubscriberCount === 1) {
+    unsubscribePresenceTopic = websocketService.subscribe(
+      "/topic/presence",
+      (event: UserPresence) => {
+        if (!event || event.userId == null) return;
+        useChatStore
+          .getState()
+          .setPresenceSingle(
+            Number(event.userId),
+            Boolean(event.online),
+            event.lastSeen ?? null
+          );
+      }
+    );
+  }
+  return () => {
+    presenceSubscriberCount = Math.max(0, presenceSubscriberCount - 1);
+    if (presenceSubscriberCount === 0 && unsubscribePresenceTopic) {
+      unsubscribePresenceTopic();
+      unsubscribePresenceTopic = null;
+    }
+  };
+};
 
 export const usePresence = (userIds: number[]) => {
-  const [presenceByUserId, setPresenceByUserId] = useState<PresenceMap>({});
+  const presenceByUserId = useChatStore((s) => s.presenceByUserId);
 
   const idsKey = useMemo(() => {
     const unique = Array.from(
@@ -19,50 +47,34 @@ export const usePresence = (userIds: number[]) => {
 
   useEffect(() => {
     if (!idsKey) return;
-    const ids = idsKey.split(",").map(Number);
-    let cancelled = false;
+    const cached = useChatStore.getState().presenceByUserId;
+    const missingIds = idsKey
+      .split(",")
+      .map(Number)
+      .filter((id) => !(id in cached) && !inFlightPresenceIds.has(id));
 
-    getUsersPresenceApi(ids)
+    if (missingIds.length === 0) return;
+
+    for (const id of missingIds) {
+      inFlightPresenceIds.add(id);
+    }
+
+    getUsersPresenceApi(missingIds)
       .then((list) => {
-        if (cancelled) return;
-        setPresenceByUserId((prev) => {
-          const next = { ...prev };
-          for (const item of list) {
-            next[Number(item.userId)] = {
-              online: Boolean(item.online),
-              lastSeen: item.lastSeen ?? null,
-            };
-          }
-          return next;
-        });
+        useChatStore.getState().mergePresence(list);
       })
       .catch((err) => {
         console.error("Failed to fetch presence:", err);
+      })
+      .finally(() => {
+        for (const id of missingIds) {
+          inFlightPresenceIds.delete(id);
+        }
       });
-
-    return () => {
-      cancelled = true;
-    };
   }, [idsKey]);
 
   useEffect(() => {
-    const unsubscribe = websocketService.subscribe(
-      "/topic/presence",
-      (event: UserPresence) => {
-        if (!event || event.userId == null) return;
-        setPresenceByUserId((prev) => ({
-          ...prev,
-          [Number(event.userId)]: {
-            online: Boolean(event.online),
-            lastSeen: event.online ? null : event.lastSeen ?? null,
-          },
-        }));
-      }
-    );
-
-    return () => {
-      unsubscribe?.();
-    };
+    return retainPresenceSubscription();
   }, []);
 
   return presenceByUserId;
