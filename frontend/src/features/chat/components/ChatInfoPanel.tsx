@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Camera,
+  Check,
   ChevronRight,
   Image as ImageIcon,
   Pencil,
   Search,
+  Tag,
   Trash2,
   Users,
   X,
@@ -17,6 +19,7 @@ import {
   renameConversation,
   updateConversationAvatar,
   updateConversationEmoji,
+  updateMemberNickname,
 } from "../services/conversation.service";
 import type { Conversation } from "../types/Conversation";
 import type { Message } from "../types/Message";
@@ -24,6 +27,8 @@ import EmojiPicker from "./EmojiPicker";
 
 const DEFAULT_QUICK_EMOJI = "👍";
 const QUICK_EMOJI_PRESETS = ["👍", "❤️", "😂", "🔥", "🎉", "👏", "😮", "😢", "🙏", "💯"] as const;
+const INVISIBLE_NAME_RE =
+  /[\u0000-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0]+/g;
 
 const highlightSearchText = (text: string, query: string) => {
   const trimmed = query.trim();
@@ -106,6 +111,12 @@ export default function ChatInfoPanel({
   const [savingEmoji, setSavingEmoji] = useState(false);
   const [emojiError, setEmojiError] = useState<string | null>(null);
 
+  const [isNicknameModalOpen, setIsNicknameModalOpen] = useState(false);
+  const [editingNicknameUserId, setEditingNicknameUserId] = useState<number | null>(null);
+  const [nicknameInput, setNicknameInput] = useState("");
+  const [savingNickname, setSavingNickname] = useState(false);
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
+
   const currentQuickEmoji = conversation.quickEmoji?.trim() || DEFAULT_QUICK_EMOJI;
 
   useEffect(() => {
@@ -113,6 +124,10 @@ export default function ChatInfoPanel({
     setIsAvatarModalOpen(false);
     setIsSearchModalOpen(false);
     setIsEmojiModalOpen(false);
+    setIsNicknameModalOpen(false);
+    setEditingNicknameUserId(null);
+    setNicknameInput("");
+    setNicknameError(null);
     setSearchQuery("");
     setSearchResults([]);
     setSearching(false);
@@ -310,6 +325,42 @@ export default function ChatInfoPanel({
     }
   };
 
+  const handleSaveNickname = async (targetUserId: number) => {
+    if (savingNickname || isDraft) return;
+    setNicknameError(null);
+
+    const raw = nicknameInput;
+    let payload: string | null = null;
+    if (raw.length > 0) {
+      const cleaned = raw.replace(INVISIBLE_NAME_RE, "").trim();
+      if (!cleaned) {
+        setNicknameError(t("chat.nicknameInvalid"));
+        return;
+      }
+      payload = cleaned;
+    }
+
+    setSavingNickname(true);
+    try {
+      const updated = await updateMemberNickname(
+        conversation.id,
+        targetUserId,
+        payload,
+        currentUserId
+      );
+      onConversationUpdated(updated);
+      setEditingNicknameUserId(null);
+      setNicknameInput("");
+    } catch (err: any) {
+      const msg = err?.response?.data?.message;
+      setNicknameError(
+        typeof msg === "string" && msg.trim() ? msg : t("common.error")
+      );
+    } finally {
+      setSavingNickname(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full bg-surface">
       <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between gap-2">
@@ -419,6 +470,27 @@ export default function ChatInfoPanel({
             <button
               type="button"
               onClick={() => {
+                setEditingNicknameUserId(null);
+                setNicknameInput("");
+                setNicknameError(null);
+                setIsNicknameModalOpen(true);
+              }}
+              className="w-full flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-lg text-sm text-text hover:bg-background transition-colors text-left"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-full bg-background flex items-center justify-center flex-none text-muted-text">
+                  <Tag className="w-4 h-4" />
+                </span>
+                <span className="font-medium truncate">
+                  {t("chat.editNicknames")}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-muted-text flex-none" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setSearchQuery("");
                 setSearchResults([]);
                 setIsSearchModalOpen(true);
@@ -449,7 +521,8 @@ export default function ChatInfoPanel({
             </div>
             <ul className="space-y-1">
               {members.map((member) => {
-                const memberName = member.displayName || member.username;
+                const realName = member.displayName || member.username;
+                const shownName = member.nickname || realName;
                 return (
                   <li
                     key={member.userId}
@@ -457,19 +530,21 @@ export default function ChatInfoPanel({
                   >
                     <UserAvatar
                       src={member.avatar}
-                      name={memberName}
+                      name={shownName}
                       sizeClassName="w-8 h-8"
                       textClassName="text-xs"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium text-text truncate">
-                        {memberName}
+                        {shownName}
                       </div>
-                      {member.username && (
-                        <div className="text-xs text-muted-text truncate">
-                          @{member.username}
-                        </div>
-                      )}
+                      <div className="text-xs text-muted-text truncate">
+                        {member.nickname
+                          ? `${realName} · @${member.username}`
+                          : member.username
+                          ? `@${member.username}`
+                          : null}
+                      </div>
                     </div>
                   </li>
                 );
@@ -717,7 +792,10 @@ export default function ChatInfoPanel({
                         (m) => Number(m.userId) === Number(msg.senderId)
                       );
                       const senderName =
-                        sender?.displayName || sender?.username || "";
+                        sender?.nickname ||
+                        sender?.displayName ||
+                        sender?.username ||
+                        "";
                       return (
                         <button
                           key={msg.id}
@@ -753,6 +831,142 @@ export default function ChatInfoPanel({
                   )}
                 </div>
               </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Nicknames Modal */}
+      {isNicknameModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => !savingNickname && setIsNicknameModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm max-h-[82dvh] flex flex-col rounded-2xl border border-border bg-surface p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3 flex-none">
+              <h3 className="text-base font-semibold text-text">
+                {t("chat.editNicknames")}
+              </h3>
+              <button
+                type="button"
+                disabled={savingNickname}
+                onClick={() => setIsNicknameModalOpen(false)}
+                aria-label={t("common.close")}
+                className="p-1 rounded-md text-muted-text hover:bg-background"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {isDraft ? (
+              <p className="text-sm text-muted-text text-center py-6">
+                {t("chat.nicknameDraftHint")}
+              </p>
+            ) : (
+              <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1 space-y-1.5">
+                {members.map((member) => {
+                  const isSelf =
+                    currentUserId != null &&
+                    Number(member.userId) === Number(currentUserId);
+                  const realName = member.displayName || member.username;
+                  const isEditing = editingNicknameUserId === member.userId;
+
+                  return (
+                    <div
+                      key={member.userId}
+                      className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-background transition-colors"
+                    >
+                      <UserAvatar
+                        src={member.avatar}
+                        name={member.nickname || realName}
+                        sizeClassName="w-9 h-9"
+                        textClassName="text-xs"
+                      />
+
+                      {isEditing ? (
+                        <form
+                          className="flex-1 min-w-0 flex items-center gap-1.5"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleSaveNickname(member.userId);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            maxLength={100}
+                            autoFocus
+                            value={nicknameInput}
+                            onChange={(e) => {
+                              setNicknameInput(e.target.value);
+                              if (nicknameError) setNicknameError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape" && !savingNickname) {
+                                setEditingNicknameUserId(null);
+                                setNicknameError(null);
+                              }
+                            }}
+                            placeholder={realName}
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md border border-border bg-surface text-text placeholder:text-muted-text text-sm outline-none focus:border-primary"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingNickname}
+                            title={t("common.save")}
+                            aria-label={t("common.save")}
+                            className="p-1.5 rounded-md bg-primary text-primary-text disabled:opacity-50 flex-none"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingNickname}
+                            onClick={() => {
+                              setEditingNicknameUserId(null);
+                              setNicknameError(null);
+                            }}
+                            title={t("common.cancel")}
+                            aria-label={t("common.cancel")}
+                            className="p-1.5 rounded-md border border-border text-muted-text hover:text-text flex-none"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingNicknameUserId(member.userId);
+                            setNicknameInput(member.nickname ?? "");
+                            setNicknameError(null);
+                          }}
+                          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-text truncate">
+                              {member.nickname || realName}
+                              {isSelf ? ` (${t("chat.you")})` : ""}
+                            </div>
+                            <div className="text-xs text-muted-text truncate">
+                              {member.nickname
+                                ? realName
+                                : t("chat.setNickname")}
+                            </div>
+                          </div>
+                          <Pencil className="w-4 h-4 text-muted-text flex-none" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {nicknameError && (
+              <p className="text-xs text-red-500 mt-2">{nicknameError}</p>
             )}
           </div>
         </div>

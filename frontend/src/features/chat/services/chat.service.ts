@@ -1,12 +1,17 @@
 import {
   conversation_chat,
   markConversationReadApi,
+  searchGifsApi,
   searchMessagesInConversationApi,
   sendMessageApi,
   toggleMessageReactionApi,
+  uploadChatImageApi,
+  type GifSearchResponse,
+  type SendMessageBlockPayload,
 } from "../api";
 import websocketService from "./websocket.service";
 import { mapMessage } from "../mappers/mapMessage";
+import { compressChatImage } from "../utils/compressImage";
 import type { Message } from "../types/Message";
 import type { SendMessage } from "../types/SendMessage";
 
@@ -48,14 +53,33 @@ export const searchMessagesInConversation = async (
   return (response ?? []).map(mapMessage);
 };
 
+export const uploadChatImage = async (file: File) => {
+  const optimized = await compressChatImage(file);
+  return uploadChatImageApi(optimized);
+};
+
+export const searchGifs = async (
+  query: string,
+  options?: { limit?: number; offset?: number }
+): Promise<GifSearchResponse> => {
+  return searchGifsApi(query, options);
+};
+
 export const sendMessage = async (request: SendMessage): Promise<Message> => {
+  const blocks: SendMessageBlockPayload[] = [];
+  if (request.imageUrls && request.imageUrls.length > 0) {
+    for (const url of request.imageUrls) {
+      if (url) {
+        blocks.push({ type: "IMAGE", url });
+      }
+    }
+  }
+  const trimmedText = request.text?.trim() ?? "";
+  if (trimmedText) {
+    blocks.push({ type: "TEXT", text: trimmedText });
+  }
   const response = await sendMessageApi(request.conversationId, {
-    blocks: [
-      {
-        type: "TEXT",
-        text: request.text,
-      },
-    ],
+    blocks,
     replyTo: request.replyTo ?? null,
   });
   return mapMessage(response);

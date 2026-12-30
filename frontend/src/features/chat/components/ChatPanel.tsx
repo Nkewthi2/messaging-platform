@@ -2,18 +2,19 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { getLocale, t } from "../../../i18n";
 import { useChatMessages } from "../hooks/useChatMessages";
 import { usePresence } from "../hooks/usePresence";
-import { sendMessage, sendTypingStatus, toggleMessageReaction } from "../services/chat.service";
+import { sendMessage, sendTypingStatus, toggleMessageReaction, uploadChatImage } from "../services/chat.service";
 import { useChatStore } from "../chat.store";
 import {
   createConversation,
   renameConversation,
 } from "../services/conversation.service";
-import { AlertCircle, ArrowLeft, Check, PanelRight, Pencil, Plus, Reply, RotateCcw, Send, Smile, SmilePlus, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, ChevronLeft, ChevronRight, ExternalLink, ImagePlus, PanelRight, Pencil, Plus, Reply, RotateCcw, Send, Smile, SmilePlus, X } from "lucide-react";
 import type { Conversation } from "../types/Conversation";
 import type { ConversationType } from "../types/ConversationResponse";
 import type { Message } from "../types/Message";
 import UserAvatar from "../../../components/UserAvatar";
 import EmojiPicker from "./EmojiPicker";
+import GifPicker from "./GifPicker";
 
 type Props = {
   owner_id?: number;
@@ -33,6 +34,15 @@ const SWIPE_REPLY_MAX = 68;
 const LONG_PRESS_DURATION_MS = 450;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
 const MAX_MESSAGE_LENGTH = 2000;
+const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_CHAT_IMAGES_PER_MESSAGE = 6;
+const ALLOWED_CHAT_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
 const LIKE_EMOJI = "👍";
 const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
 
@@ -263,6 +273,12 @@ export default function ChatPanel({
   const reactionBarMessageId = reactionBarState?.messageId ?? null;
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
   const [showInputEmojiPicker, setShowInputEmojiPicker] = useState(false);
+  const [showGifPicker, setShowGifPicker] = useState(false);
+  const [pendingImages, setPendingImages] = useState<
+    Array<{ id: string; file: File; previewUrl: string }>
+  >([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
   const [swipeState, setSwipeState] = useState<{
@@ -285,11 +301,15 @@ export default function ChatPanel({
   const jumpAttemptsRef = useRef(0);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFilesByTempIdRef = useRef<Map<string, File[]>>(new Map());
   const replyBarRef = useRef<HTMLDivElement | null>(null);
   const wasReplyingRef = useRef(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const handledScrollSeqRef = useRef(0);
+  const stickToBottomRef = useRef(true);
+  const forceStickUntilRef = useRef(0);
   const pendingScrollRestoreRef = useRef<{
     scrollHeight: number;
     scrollTop: number;
@@ -320,6 +340,13 @@ export default function ChatPanel({
     setReactionBarState(null);
     setReactionPickerMessageId(null);
     setShowInputEmojiPicker(false);
+    setShowGifPicker(false);
+    setPendingImages((prev) => {
+      prev.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      return [];
+    });
+    setImageError(null);
+    setLightboxIndex(null);
     setHighlightedMessageId(null);
     setPendingJumpId(null);
     jumpAttemptsRef.current = 0;
@@ -333,6 +360,8 @@ export default function ChatPanel({
     }
     longPressTriggeredRef.current = false;
     pendingScrollRestoreRef.current = null;
+    stickToBottomRef.current = true;
+    forceStickUntilRef.current = Date.now() + 1500;
     draftPromotionRef.current = null;
 
     return () => {
@@ -345,26 +374,30 @@ export default function ChatPanel({
   }, [conversation.id, conversationId, title]);
 
   useEffect(() => {
-    if (!activeMessageId && !reactionBarMessageId && !showInputEmojiPicker) return;
+    if (!activeMessageId && !reactionBarMessageId && !showInputEmojiPicker && !showGifPicker) return;
     const handleDocumentClick = (event: MouseEvent) => {
       const target = event.target;
       if (
         target instanceof Element &&
         (target.closest('[data-message-bubble="true"]') ||
           target.closest('[data-reaction-ui="true"]') ||
-          target.closest('[data-emoji-input="true"]'))
+          target.closest('[data-emoji-input="true"]') ||
+          target.closest('[data-gif-input="true"]'))
       ) {
         return;
       }
       setActiveMessageId(null);
       setReactionBarState(null);
       setShowInputEmojiPicker(false);
+      setShowGifPicker(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setReactionBarState(null);
         setReactionPickerMessageId(null);
         setShowInputEmojiPicker(false);
+        setShowGifPicker(false);
+        setLightboxIndex(null);
       }
     };
     document.addEventListener("click", handleDocumentClick);
@@ -373,7 +406,7 @@ export default function ChatPanel({
       document.removeEventListener("click", handleDocumentClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [activeMessageId, reactionBarMessageId, showInputEmojiPicker]);
+  }, [activeMessageId, reactionBarMessageId, showInputEmojiPicker, showGifPicker]);
 
   useEffect(() => {
     if (!jumpToMessage?.id) return;
@@ -433,11 +466,29 @@ export default function ChatPanel({
       setReactionBarState(null);
     }
     const el = scrollContainerRef.current;
-    if (!el || !hasMore || isLoadingMore) return;
+    if (!el) return;
+    if (Date.now() >= forceStickUntilRef.current) {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      stickToBottomRef.current = distanceFromBottom < 100;
+    }
+    if (!hasMore || isLoadingMore) return;
     if (el.scrollTop < 80) {
       triggerLoadOlder();
     }
   };
+
+  const handleChatImageLoad = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el || (!stickToBottomRef.current && Date.now() >= forceStickUntilRef.current)) {
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+    requestAnimationFrame(() => {
+      if (scrollContainerRef.current && stickToBottomRef.current) {
+        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+      }
+    });
+  }, []);
 
   useLayoutEffect(() => {
     const el = scrollContainerRef.current;
@@ -455,6 +506,8 @@ export default function ChatPanel({
     }
 
     if (lastUpdateReason === "initial") {
+      stickToBottomRef.current = true;
+      forceStickUntilRef.current = Date.now() + 1500;
       el.scrollTop = el.scrollHeight;
       return;
     }
@@ -468,6 +521,9 @@ export default function ChatPanel({
       const distanceFromBottom =
         el.scrollHeight - el.scrollTop - el.clientHeight;
       if (isOwnLast || distanceFromBottom < 140) {
+        stickToBottomRef.current = true;
+        forceStickUntilRef.current = Date.now() + 1500;
+        el.scrollTop = el.scrollHeight;
         bottomRef.current?.scrollIntoView({ behavior: "smooth" });
       }
     }
@@ -583,36 +639,116 @@ export default function ChatPanel({
   const dispatchMessage = async (
     tempId: string,
     text: string,
-    replyTo?: string | null
+    replyTo?: string | null,
+    imageFiles?: File[] | null,
+    directImageUrls?: string[] | null
   ) => {
     if (!owner_id) return;
     try {
       const targetConversation = await ensureRealConversation();
+      let uploadedUrls: string[] | undefined =
+        directImageUrls && directImageUrls.length > 0 ? directImageUrls : undefined;
+      if (imageFiles && imageFiles.length > 0) {
+        const uploads = await Promise.all(
+          imageFiles.map((file) => uploadChatImage(file))
+        );
+        uploadedUrls = uploads.map((u) => u.url);
+      }
       const saved = await sendMessage({
         conversationId: targetConversation.id,
         senderId: owner_id,
         text,
+        imageUrls: uploadedUrls,
         replyTo: replyTo ?? null,
       });
+      pendingFilesByTempIdRef.current.delete(tempId);
       resolveOptimisticMessage(tempId, saved);
       if (isDraft) {
         onDraftPromoted?.({
           ...targetConversation,
           lastMessageId: saved.id,
-          lastMessageText: saved.text,
+          lastMessageText: saved.text || (saved.images?.length ? t("chat.imageLabel") : null),
           lastMessageAt: saved.createdAt,
         });
       }
-    } catch {
+    } catch (err: any) {
+      if (imageFiles && imageFiles.length > 0) {
+        const msg = err?.response?.data?.message;
+        if (typeof msg === "string" && msg.trim()) {
+          setImageError(msg);
+        }
+      }
       markOptimisticStatus(tempId, "failed");
     }
   };
 
   const quickEmoji = conversation.quickEmoji?.trim() || LIKE_EMOJI;
 
-  const sendTextContent = (textToSend: string) => {
+  const removePendingImage = (id: string) => {
+    setPendingImages((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
+  };
+
+  const handleSelectImageFiles = (files: FileList | File[] | null | undefined) => {
+    if (!files || files.length === 0) return;
+    const fileArray = Array.from(files);
+    const validFiles: File[] = [];
+    let hadInvalid = false;
+
+    for (const file of fileArray) {
+      const type = (file.type || "").toLowerCase();
+      if (!ALLOWED_CHAT_IMAGE_TYPES.has(type) || file.size > MAX_CHAT_IMAGE_BYTES) {
+        hadInvalid = true;
+        continue;
+      }
+      validFiles.push(file);
+    }
+
+    let exceededLimit = false;
+    setPendingImages((prev) => {
+      const remainingSlots = MAX_CHAT_IMAGES_PER_MESSAGE - prev.length;
+      if (remainingSlots <= 0) {
+        exceededLimit = validFiles.length > 0;
+        return prev;
+      }
+      if (validFiles.length > remainingSlots) {
+        exceededLimit = true;
+      }
+      const accepted = validFiles.slice(0, remainingSlots).map((file) => ({
+        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      return [...prev, ...accepted];
+    });
+
+    if (hadInvalid) {
+      setImageError(t("chat.imageInvalid"));
+    } else if (exceededLimit) {
+      setImageError(
+        t("chat.imageMaxCount", { max: String(MAX_CHAT_IMAGES_PER_MESSAGE) })
+      );
+    } else {
+      setImageError(null);
+    }
+
+    if (validFiles.length > 0) {
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    }
+  };
+
+  const sendTextContent = (
+    textToSend: string,
+    imageAttachments?: Array<{ id: string; file: File; previewUrl: string }>
+  ) => {
     const trimmed = textToSend.trim();
-    if (!trimmed || !owner_id) {
+    const attachments = imageAttachments ?? [];
+    if ((!trimmed && attachments.length === 0) || !owner_id) {
       return;
     }
 
@@ -620,10 +756,17 @@ export default function ChatPanel({
 
     const replyToId = replyingTo?.id ?? null;
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    if (attachments.length > 0) {
+      pendingFilesByTempIdRef.current.set(
+        tempId,
+        attachments.map((a) => a.file)
+      );
+    }
     const tempMessage: Message = {
       id: tempId,
       senderId: owner_id,
       text: trimmed,
+      images: attachments.map((a) => a.previewUrl),
       createdAt: new Date().toISOString(),
       replyTo: replyToId,
       status: "sending",
@@ -632,26 +775,70 @@ export default function ChatPanel({
 
     addOptimisticMessage(tempMessage);
     setReplyingTo(null);
-    void dispatchMessage(tempId, trimmed, replyToId);
+    void dispatchMessage(
+      tempId,
+      trimmed,
+      replyToId,
+      attachments.length > 0 ? attachments.map((a) => a.file) : null
+    );
   };
 
   const handleSend = () => {
     const trimmed = message.trim();
-    if (!trimmed || !owner_id) {
+    if ((!trimmed && pendingImages.length === 0) || !owner_id) {
       return;
     }
+    const imagesToSend = pendingImages;
     setMessage("");
-    sendTextContent(trimmed);
+    setPendingImages([]);
+    setImageError(null);
+    sendTextContent(trimmed, imagesToSend);
   };
 
   const handleSendQuickEmoji = () => {
     setShowInputEmojiPicker(false);
+    setShowGifPicker(false);
     sendTextContent(quickEmoji);
+  };
+
+  const handleSendGif = (gifUrl: string) => {
+    if (!gifUrl || !owner_id) return;
+    setShowGifPicker(false);
+    setShowInputEmojiPicker(false);
+    stopTyping(conversationId);
+
+    const replyToId = replyingTo?.id ?? null;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempMessage: Message = {
+      id: tempId,
+      senderId: owner_id,
+      text: "",
+      images: [gifUrl],
+      createdAt: new Date().toISOString(),
+      replyTo: replyToId,
+      status: "sending",
+      seenByUserIds: [],
+    };
+
+    addOptimisticMessage(tempMessage);
+    setReplyingTo(null);
+    void dispatchMessage(tempId, "", replyToId, null, [gifUrl]);
   };
 
   const handleRetry = (failedMsg: Message) => {
     markOptimisticStatus(failedMsg.id, "sending");
-    void dispatchMessage(failedMsg.id, failedMsg.text, failedMsg.replyTo ?? null);
+    const retryFiles = pendingFilesByTempIdRef.current.get(failedMsg.id) ?? null;
+    const directUrls =
+      !retryFiles && failedMsg.images && failedMsg.images.length > 0
+        ? failedMsg.images.filter((url) => !url.startsWith("blob:"))
+        : null;
+    void dispatchMessage(
+      failedMsg.id,
+      failedMsg.text,
+      failedMsg.replyTo ?? null,
+      retryFiles,
+      directUrls
+    );
   };
 
   const messageById = useMemo(() => {
@@ -662,10 +849,69 @@ export default function ChatPanel({
     return map;
   }, [messages]);
 
+  const conversationImages = useMemo(() => {
+    const items: Array<{
+      url: string;
+      messageId: string;
+      imgIdx: number;
+      caption: string;
+    }> = [];
+    for (const item of messages) {
+      if (!item.images || item.images.length === 0) continue;
+      item.images.forEach((url, imgIdx) => {
+        items.push({
+          url,
+          messageId: item.id,
+          imgIdx,
+          caption: item.text,
+        });
+      });
+    }
+    return items;
+  }, [messages]);
+
+  const openLightboxFor = useCallback(
+    (messageId: string, imgIdx: number, url: string) => {
+      const idx = conversationImages.findIndex(
+        (item) => item.messageId === messageId && item.imgIdx === imgIdx
+      );
+      if (idx !== -1) {
+        setLightboxIndex(idx);
+        return;
+      }
+      const byUrl = conversationImages.findIndex((item) => item.url === url);
+      if (byUrl !== -1) {
+        setLightboxIndex(byUrl);
+      }
+    },
+    [conversationImages]
+  );
+
+  useEffect(() => {
+    if (lightboxIndex == null) return;
+    const handleLightboxKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setLightboxIndex(null);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setLightboxIndex((prev) => (prev != null && prev > 0 ? prev - 1 : prev));
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setLightboxIndex((prev) =>
+          prev != null && prev < conversationImages.length - 1 ? prev + 1 : prev
+        );
+      }
+    };
+    document.addEventListener("keydown", handleLightboxKey);
+    return () => {
+      document.removeEventListener("keydown", handleLightboxKey);
+    };
+  }, [lightboxIndex, conversationImages.length]);
+
   const getMemberName = useCallback(
     (userId: number) => {
       const member = members.find((m) => Number(m.userId) === Number(userId));
-      return member?.displayName || member?.username || "";
+      return member?.nickname || member?.displayName || member?.username || "";
     },
     [members]
   );
@@ -1202,7 +1448,8 @@ export default function ChatPanel({
                   (member) => Number(member.userId) === Number(m.senderId)
                 )
               : undefined;
-            const senderName = sender?.displayName || sender?.username;
+            const senderName =
+              sender?.nickname || sender?.displayName || sender?.username;
             const status = m.status ?? "sent";
             const seenReaders = Array.from(
               new Set(
@@ -1215,7 +1462,11 @@ export default function ChatPanel({
               const readAt = m.seenAtByUserId?.[String(uid)] ?? null;
               return {
                 userId: uid,
-                name: member?.displayName || member?.username || `#${uid}`,
+                name:
+                  member?.nickname ||
+                  member?.displayName ||
+                  member?.username ||
+                  `#${uid}`,
                 avatar: member?.avatar ?? null,
                 readAt,
               };
@@ -1360,7 +1611,10 @@ export default function ChatPanel({
                           }}
                           className="max-w-full px-3.5 pt-2 pb-4 -mb-3 rounded-[18px] bg-reply-quote text-sm text-muted-text hover:bg-background-click transition-colors truncate text-left"
                         >
-                          {repliedMsg?.text || t("chat.repliedMessageUnavailable")}
+                          {repliedMsg?.text ||
+                            (repliedMsg?.images?.length
+                              ? t("chat.imageLabel")
+                              : t("chat.repliedMessageUnavailable"))}
                         </button>
                       </div>
                     )}
@@ -1460,18 +1714,113 @@ export default function ChatPanel({
                               e.preventDefault();
                             }
                           }}
-                          className={`px-3.5 py-2 min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer select-none sm:select-text transition-all ${bubbleRadiusClass} ${
+                          className={`min-w-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] cursor-pointer select-none sm:select-text transition-all overflow-hidden ${bubbleRadiusClass} ${
                             highlightedMessageId === m.id
                               ? "ring-[1.5px] ring-accent"
                               : ""
                           } ${
-                            isOwner
+                            m.images && m.images.length > 0 && !m.text
                               ? status === "failed"
-                                ? "bg-primary text-primary-text opacity-45"
-                                : "bg-primary text-primary-text"
-                              : "bg-background-click text-text"
+                                ? "opacity-45"
+                                : ""
+                              : isOwner
+                              ? status === "failed"
+                                ? "px-3.5 py-2 bg-primary text-primary-text opacity-45"
+                                : "px-3.5 py-2 bg-primary text-primary-text"
+                              : "px-3.5 py-2 bg-background-click text-text"
                           }`}
                         >
+                          {m.images && m.images.length > 0 && (
+                            m.images.length > 4 ? (() => {
+                              const VISIBLE_STACK = 4;
+                              const visibleImgs = m.images.slice(0, VISIBLE_STACK);
+                              const hiddenCount = m.images.length - VISIBLE_STACK;
+                              return (
+                                <div
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openLightboxFor(m.id, 0, m.images![0]);
+                                  }}
+                                  className={`relative inline-flex items-center cursor-zoom-in py-1.5 pr-1 ${
+                                    m.text ? "mb-1.5" : ""
+                                  }`}
+                                >
+                                  {visibleImgs.map((imgUrl, imgIdx) => {
+                                    const isFront = imgIdx === 0;
+                                    const isLastVisible = imgIdx === visibleImgs.length - 1;
+                                    return (
+                                      <div
+                                        key={`${m.id}-img-${imgIdx}`}
+                                        style={{
+                                          zIndex: VISIBLE_STACK - imgIdx,
+                                          transform: isFront
+                                            ? undefined
+                                            : `scale(${Math.max(0.82, 1 - imgIdx * 0.06)})`,
+                                        }}
+                                        className={`relative w-28 h-28 sm:w-32 sm:h-32 flex-none rounded-xl overflow-hidden ring-2 ring-surface transition-transform ${
+                                          isFront
+                                            ? "shadow-[0_10px_24px_rgba(0,0,0,0.32)]"
+                                            : "-ml-20 sm:-ml-24 shadow-md"
+                                        }`}
+                                      >
+                                        <img
+                                          src={imgUrl}
+                                          alt={m.text || t("chat.imageLabel")}
+                                          loading={index >= messages.length - 6 ? "eager" : "lazy"}
+                                          onLoad={handleChatImageLoad}
+                                          style={
+                                            isFront
+                                              ? undefined
+                                              : {
+                                                  filter: `blur(${imgIdx * 1.1}px) brightness(${Math.max(
+                                                    0.62,
+                                                    1 - imgIdx * 0.14
+                                                  )})`,
+                                                }
+                                          }
+                                          className="w-full h-full object-cover block"
+                                        />
+                                        {isLastVisible && hiddenCount > 0 && (
+                                          <div className="absolute inset-y-0 right-0 w-10 bg-black/45 flex items-center justify-center">
+                                            <span className="text-white text-sm font-bold drop-shadow">
+                                              +{hiddenCount}
+                                            </span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })() : (
+                              <div
+                                className={`${
+                                  m.images.length === 1
+                                    ? "flex flex-col gap-1.5"
+                                    : "grid grid-cols-2 gap-1 max-w-[280px] sm:max-w-[340px]"
+                                } ${m.text ? "mb-1.5" : ""}`}
+                              >
+                                {m.images.map((imgUrl, imgIdx) => (
+                                  <img
+                                    key={`${m.id}-img-${imgIdx}`}
+                                    src={imgUrl}
+                                    alt={m.text || t("chat.imageLabel")}
+                                    loading={index >= messages.length - 6 ? "eager" : "lazy"}
+                                    onLoad={handleChatImageLoad}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openLightboxFor(m.id, imgIdx, imgUrl);
+                                    }}
+                                    className={
+                                      m.images && m.images.length === 1
+                                        ? "max-w-[240px] sm:max-w-[300px] max-h-[300px] w-auto h-auto object-cover rounded-xl cursor-zoom-in block"
+                                        : "w-full aspect-square object-cover rounded-lg cursor-zoom-in block"
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            )
+                          )}
                           {m.text}
                         </div>
 
@@ -1722,6 +2071,17 @@ export default function ChatPanel({
         >
           <EmojiPicker onSelect={handleInsertEmoji} />
         </div>
+        {showGifPicker && (
+          <div
+            data-gif-input="true"
+            className="absolute bottom-full left-3 mb-2 z-40"
+          >
+            <GifPicker
+              isOpen={showGifPicker}
+              onSelect={(gif) => handleSendGif(gif.url)}
+            />
+          </div>
+        )}
         {replyingTo && (
           <div
             ref={replyBarRef}
@@ -1737,7 +2097,8 @@ export default function ChatPanel({
                     })}
               </div>
               <div className="text-xs text-muted-text truncate mt-0.5">
-                {replyingTo.text}
+                {replyingTo.text ||
+                  (replyingTo.images?.length ? t("chat.imageLabel") : "")}
               </div>
             </div>
             <button
@@ -1751,13 +2112,90 @@ export default function ChatPanel({
             </button>
           </div>
         )}
-        <div className="p-3 flex items-center gap-2">
+        {pendingImages.length > 0 && (
+          <div className="px-3 pt-2.5 pb-1 flex flex-col gap-1.5 bg-surface">
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              {pendingImages.map((item) => (
+                <div key={item.id} className="relative flex-none">
+                  <img
+                    src={item.previewUrl}
+                    alt={item.file.name}
+                    className="w-14 h-14 rounded-lg object-cover border border-border"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removePendingImage(item.id)}
+                    title={t("common.cancel")}
+                    aria-label={t("common.cancel")}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-surface border border-border text-text flex items-center justify-center shadow hover:bg-background"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+              {pendingImages.length < MAX_CHAT_IMAGES_PER_MESSAGE && (
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  title={t("chat.sendImage")}
+                  aria-label={t("chat.sendImage")}
+                  className="w-14 h-14 rounded-lg border border-dashed border-border text-muted-text hover:text-text hover:bg-background flex items-center justify-center flex-none transition-colors"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+            <span className="text-[11px] text-muted-text">
+              {t("chat.imageFormatHint", {
+                max: String(MAX_CHAT_IMAGES_PER_MESSAGE),
+              })}
+            </span>
+          </div>
+        )}
+        {imageError && (
+          <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-md bg-red-500/10 border border-red-500/30 flex items-center justify-between gap-2 text-xs text-red-500">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <AlertCircle className="w-3.5 h-3.5 flex-none" />
+              <span>{imageError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setImageError(null)}
+              aria-label={t("common.close")}
+              className="p-0.5 rounded hover:bg-red-500/15 flex-none"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        <input
+          ref={imageInputRef}
+          type="file"
+          multiple
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          onChange={(e) => {
+            handleSelectImageFiles(e.target.files);
+            e.target.value = "";
+          }}
+          className="hidden"
+        />
+        <div className="p-3 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => imageInputRef.current?.click()}
+            title={t("chat.sendImage")}
+            aria-label={t("chat.sendImage")}
+            className="p-2 rounded-full text-muted-text hover:text-text hover:bg-background transition-colors flex-none"
+          >
+            <ImagePlus className="w-5 h-5" />
+          </button>
           <button
             type="button"
             data-emoji-input="true"
             onClick={(e) => {
               e.stopPropagation();
               setReactionBarState(null);
+              setShowGifPicker(false);
               setShowInputEmojiPicker((prev) => !prev);
             }}
             title={t("chat.emoji")}
@@ -1771,6 +2209,26 @@ export default function ChatPanel({
           >
             <Smile className="w-5 h-5" />
           </button>
+          <button
+            type="button"
+            data-gif-input="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              setReactionBarState(null);
+              setShowInputEmojiPicker(false);
+              setShowGifPicker((prev) => !prev);
+            }}
+            title={t("chat.sendGif")}
+            aria-label={t("chat.sendGif")}
+            aria-pressed={showGifPicker}
+            className={`px-1.5 py-1 rounded-md text-[11px] font-bold tracking-tight border transition-colors flex-none ${
+              showGifPicker
+                ? "border-primary bg-background text-primary"
+                : "border-border text-muted-text hover:text-text hover:bg-background"
+            }`}
+          >
+            GIF
+          </button>
           <div className="relative flex-1 min-w-0">
             <input
               ref={inputRef}
@@ -1778,6 +2236,24 @@ export default function ChatPanel({
               maxLength={MAX_MESSAGE_LENGTH}
               placeholder={t("chat.placeholder")}
               onChange={(e) => handleInputChange(e.target.value)}
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) return;
+                const pastedFiles: File[] = [];
+                for (let i = 0; i < items.length; i++) {
+                  const item = items[i];
+                  if (item.kind === "file") {
+                    const pastedFile = item.getAsFile();
+                    if (pastedFile) {
+                      pastedFiles.push(pastedFile);
+                    }
+                  }
+                }
+                if (pastedFiles.length > 0) {
+                  e.preventDefault();
+                  handleSelectImageFiles(pastedFiles);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -1801,10 +2277,10 @@ export default function ChatPanel({
               </span>
             )}
           </div>
-          {message.trim() ? (
+          {message.trim() || pendingImages.length > 0 ? (
             <button
               type="button"
-              disabled={!message.trim()}
+              disabled={!message.trim() && pendingImages.length === 0}
               onClick={() => {
                 setShowInputEmojiPicker(false);
                 handleSend();
@@ -1901,6 +2377,92 @@ export default function ChatPanel({
           />
         </div>
       </div>
+
+      {lightboxIndex != null && conversationImages[lightboxIndex] && (() => {
+        const currentImg = conversationImages[lightboxIndex];
+        const hasPrev = lightboxIndex > 0;
+        const hasNext = lightboxIndex < conversationImages.length - 1;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+            onClick={() => setLightboxIndex(null)}
+          >
+            <div className="absolute top-4 left-4 text-xs font-medium text-white/85 bg-white/15 px-2.5 py-1 rounded-full select-none">
+              {lightboxIndex + 1} / {conversationImages.length}
+            </div>
+            <div className="absolute top-4 right-4 flex items-center gap-2">
+              <a
+                href={currentImg.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title={t("chat.openOriginal")}
+                aria-label={t("chat.openOriginal")}
+                className="p-2 rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+              >
+                <ExternalLink className="w-5 h-5" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxIndex(null)}
+                title={t("common.close")}
+                aria-label={t("common.close")}
+                className="p-2 rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {hasPrev && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) => (prev != null && prev > 0 ? prev - 1 : prev));
+                }}
+                aria-label="Ảnh cũ hơn"
+                title="Ảnh cũ hơn (←)"
+                className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+            )}
+
+            <div
+              className="flex flex-col items-center gap-2 max-w-[88vw] max-h-[88vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <img
+                src={currentImg.url}
+                alt={currentImg.caption || t("chat.imageLabel")}
+                className="max-w-[88vw] max-h-[82vh] object-contain rounded-lg shadow-2xl"
+              />
+              {currentImg.caption && (
+                <p className="text-sm text-white/90 text-center max-w-xl line-clamp-2 px-3">
+                  {currentImg.caption}
+                </p>
+              )}
+            </div>
+
+            {hasNext && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((prev) =>
+                    prev != null && prev < conversationImages.length - 1 ? prev + 1 : prev
+                  );
+                }}
+                aria-label="Ảnh mới hơn"
+                title="Ảnh mới hơn (→)"
+                className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

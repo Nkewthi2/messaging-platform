@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { applyTheme, defaultTheme, type ThemeName } from "../theme"
+import { applyTheme, defaultTheme, setTheme, type ThemeName } from "../theme"
 import { getLocale, setLocale, onLocaleChange, t, type Locale } from "../i18n"
 import { logout } from "../features/auth/api"
 import { useAuthStore } from "../features/auth/auth.store"
@@ -99,7 +99,7 @@ export default function Header() {
   }, [menuOpen])
 
   const handleThemeChange = (nextTheme: ThemeName) => {
-    import('../theme').then((m) => m.setTheme(nextTheme))
+    setTheme(nextTheme)
     setThemeState(nextTheme)
   }
 

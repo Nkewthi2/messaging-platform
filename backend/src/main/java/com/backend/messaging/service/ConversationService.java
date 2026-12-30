@@ -351,6 +351,62 @@ public class ConversationService {
         return dto;
     }
 
+    @Transactional
+    public ConversationDto updateMemberNickname(Long conversationId, Long targetUserId, String nickname) {
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+        if (user == null) {
+            throw new AccessDeniedException("Unauthenticated");
+        }
+        if (conversationId == null || targetUserId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Conversation ID and target user ID are required");
+        }
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, user.getId())) {
+            throw new AccessDeniedException("User is not a member of this conversation");
+        }
+
+        ConversationMember targetMember = memberRepository
+                .findByConversation_IdAndUser_Id(conversationId, targetUserId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation member not found"));
+
+        String nextNickname;
+        if (nickname == null || nickname.isEmpty()) {
+            nextNickname = null;
+        } else {
+            String sanitized = NameSanitizer.sanitize(nickname);
+            if (sanitized.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Biệt danh không hợp lệ.");
+            }
+            if (sanitized.length() > 100) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nickname must be at most 100 characters");
+            }
+            nextNickname = sanitized;
+        }
+
+        targetMember.setNickname(nextNickname);
+        memberRepository.save(targetMember);
+
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
+
+        Message lastMsg = conversation.getLastMessageId() != null
+                ? messageRepository.findById(conversation.getLastMessageId()).orElse(null)
+                : null;
+        ConversationDto dto = ConversationMapper.toDto(conversation, lastMsg);
+
+        List<Long> memberUserIds = memberRepository.findUserIdsByConversationId(conversationId);
+        for (Long memberUserId : memberUserIds) {
+            messagingTemplate.convertAndSend(
+                    "/topic/users/" + memberUserId + "/conversations",
+                    dto
+            );
+        }
+
+        return dto;
+    }
+
     public List<ConversationMessageSearchDto> searchByMessage(String query) {
         User user = (User) SecurityContextHolder
                 .getContext()

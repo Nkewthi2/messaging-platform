@@ -272,7 +272,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
           item.status === "sending" &&
           item.id.startsWith("temp-") &&
           Number(item.senderId) === Number(incoming.senderId) &&
-          item.text === incoming.text
+          item.text === incoming.text &&
+          (item.images?.length ?? 0) === (incoming.images?.length ?? 0)
       );
 
       let nextMessages: Message[];
