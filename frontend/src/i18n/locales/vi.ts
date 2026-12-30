@@ -41,6 +41,8 @@ export const vi = {
   "chat.attach": "Đính kèm",
   "chat.sendImage": "Gửi hình ảnh (JPG, PNG, WEBP, GIF · tối đa 10MB)",
   "chat.imageLabel": "[Hình ảnh]",
+  "chat.imagesCountLabel": "[{count} hình ảnh]",
+  "chat.gifLabel": "[GIF]",
   "chat.imageFormatHint": "Hỗ trợ JPG, PNG, WEBP, GIF · Tối đa {max} ảnh (≤ 10MB/ảnh)",
   "chat.imageInvalid": "Một số tệp không hợp lệ. Chỉ hỗ trợ ảnh JPG, PNG, WEBP, GIF (tối đa 10MB mỗi ảnh).",
   "chat.imageMaxCount": "Chỉ có thể gửi tối đa {max} ảnh trong một tin nhắn.",

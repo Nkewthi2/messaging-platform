@@ -41,6 +41,8 @@ export const en = {
   "chat.attach": "Attach",
   "chat.sendImage": "Send images (JPG, PNG, WEBP, GIF · max 10MB)",
   "chat.imageLabel": "[Image]",
+  "chat.imagesCountLabel": "[{count} images]",
+  "chat.gifLabel": "[GIF]",
   "chat.imageFormatHint": "Supports JPG, PNG, WEBP, GIF · Up to {max} images (≤ 10MB each)",
   "chat.imageInvalid": "Some files were skipped. Only JPG, PNG, WEBP, or GIF images up to 10MB are supported.",
   "chat.imageMaxCount": "You can send up to {max} images per message.",
