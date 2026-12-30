@@ -12,13 +12,14 @@ export const mapConversation = (
       : undefined;
 
   const customName = conversation.name?.trim();
+  const memberLabel = (m: (typeof members)[number]) =>
+    m.nickname || m.displayName || m.username;
   const displayName =
     conversation.type === "PRIVATE"
       ? customName ||
-        otherMember?.displayName ||
-        otherMember?.username ||
-        members.map((m) => m.displayName || m.username).join(", ")
-      : customName || members.map((m) => m.displayName || m.username).join(", ");
+        (otherMember ? memberLabel(otherMember) : "") ||
+        members.map(memberLabel).join(", ")
+      : customName || members.map(memberLabel).join(", ");
 
   const customAvatar =
     conversation.type === "GROUP" ? conversation.avatar?.trim() || null : null;

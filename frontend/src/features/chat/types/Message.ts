@@ -4,6 +4,7 @@ export interface Message {
   id: string;
   senderId: number;
   text: string;
+  images?: string[];
   createdAt: string;
   replyTo?: string | null;
   status?: MessageStatus;
