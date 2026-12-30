@@ -395,4 +395,79 @@ class ConversationServiceTest {
         assertThatThrownBy(() -> conversationService.updateQuickEmoji(10L, "🔥"))
                 .isInstanceOf(AccessDeniedException.class);
     }
+
+    @Test
+    void updateMemberNickname_success_updatesAndBroadcasts() {
+        Conversation conv = Conversation.builder()
+                .id(10L)
+                .type("PRIVATE")
+                .createdAt(LocalDateTime.now())
+                .build();
+        ConversationMember bobMember = ConversationMember.builder()
+                .id(new com.backend.messaging.model.ConversationMemberId(10L, 2L))
+                .conversation(conv)
+                .user(bob)
+                .role("MEMBER")
+                .build();
+        conv.getMembers().add(bobMember);
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(memberRepository.findByConversation_IdAndUser_Id(10L, 2L))
+                .thenReturn(Optional.of(bobMember));
+        when(memberRepository.save(any(ConversationMember.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(memberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        ConversationDto dto = conversationService.updateMemberNickname(10L, 2L, "  Bạn thân  ");
+
+        assertThat(bobMember.getNickname()).isEqualTo("Bạn thân");
+        assertThat(dto.getMembers()).hasSize(1);
+        assertThat(dto.getMembers().get(0).getNickname()).isEqualTo("Bạn thân");
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/1/conversations"), any(ConversationDto.class));
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/2/conversations"), any(ConversationDto.class));
+    }
+
+    @Test
+    void updateMemberNickname_invisibleChars_throwsBadRequest() {
+        ConversationMember bobMember = ConversationMember.builder()
+                .id(new com.backend.messaging.model.ConversationMemberId(10L, 2L))
+                .user(bob)
+                .build();
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(memberRepository.findByConversation_IdAndUser_Id(10L, 2L))
+                .thenReturn(Optional.of(bobMember));
+
+        assertThatThrownBy(() -> conversationService.updateMemberNickname(10L, 2L, "\u3164"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void updateMemberNickname_emptyString_clearsNickname() {
+        Conversation conv = Conversation.builder()
+                .id(10L)
+                .type("PRIVATE")
+                .createdAt(LocalDateTime.now())
+                .build();
+        ConversationMember bobMember = ConversationMember.builder()
+                .id(new com.backend.messaging.model.ConversationMemberId(10L, 2L))
+                .conversation(conv)
+                .user(bob)
+                .nickname("Old")
+                .build();
+        conv.getMembers().add(bobMember);
+
+        when(memberRepository.existsByConversation_IdAndUser_Id(10L, 1L)).thenReturn(true);
+        when(memberRepository.findByConversation_IdAndUser_Id(10L, 2L))
+                .thenReturn(Optional.of(bobMember));
+        when(memberRepository.save(any(ConversationMember.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(conversationRepository.findById(10L)).thenReturn(Optional.of(conv));
+        when(memberRepository.findUserIdsByConversationId(10L)).thenReturn(List.of(1L, 2L));
+
+        ConversationDto dto = conversationService.updateMemberNickname(10L, 2L, "");
+
+        assertThat(bobMember.getNickname()).isNull();
+        assertThat(dto.getMembers().get(0).getNickname()).isNull();
+    }
 }

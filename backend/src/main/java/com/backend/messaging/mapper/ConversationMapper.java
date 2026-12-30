@@ -44,11 +44,17 @@ public final class ConversationMapper {
         if (message == null || message.getBlocks() == null) {
             return null;
         }
-        return message.getBlocks().stream()
-                .filter(b -> b.getType() == MessageBlockType.TEXT && b.getText() != null)
+        String text = message.getBlocks().stream()
+                .filter(b -> b.getType() == MessageBlockType.TEXT && b.getText() != null && !b.getText().isBlank())
                 .map(MessageBlock::getText)
                 .findFirst()
                 .orElse(null);
+        if (text != null) {
+            return text;
+        }
+        boolean hasImage = message.getBlocks().stream()
+                .anyMatch(b -> b.getType() == MessageBlockType.IMAGE && b.getUrl() != null && !b.getUrl().isBlank());
+        return hasImage ? "[Hình ảnh]" : null;
     }
 
     private static ConversationMemberDto toMemberDto(ConversationMember member) {
@@ -60,10 +66,12 @@ public final class ConversationMapper {
                     ? sanitized
                     : memberUser.getUsername();
         }
+        String sanitizedNickname = NameSanitizer.sanitize(member.getNickname());
         return ConversationMemberDto.builder()
                 .userId(memberUser != null ? memberUser.getId() : null)
                 .username(memberUser != null ? memberUser.getUsername() : null)
                 .displayName(displayName)
+                .nickname(sanitizedNickname.isEmpty() ? null : sanitizedNickname)
                 .avatar(memberUser != null ? memberUser.getAvatar() : null)
                 .role(member.getRole())
                 .joinedAt(member.getJoinedAt())

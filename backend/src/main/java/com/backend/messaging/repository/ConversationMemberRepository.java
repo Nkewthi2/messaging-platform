@@ -1,6 +1,7 @@
 package com.backend.messaging.repository;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -12,6 +13,8 @@ import com.backend.messaging.model.ConversationMember;
 @Repository
 public interface ConversationMemberRepository extends JpaRepository<ConversationMember,Long>{
     boolean existsByConversation_IdAndUser_Id(Long conversationId, Long userId);
+
+    Optional<ConversationMember> findByConversation_IdAndUser_Id(Long conversationId, Long userId);
 
     @Query("select cm.user.id from ConversationMember cm where cm.conversation.id = :conversationId")
     List<Long> findUserIdsByConversationId(@Param("conversationId") Long conversationId);

@@ -47,6 +47,9 @@ public class ConversationMember {
     @Column(length = 20, nullable = false)
     @Builder.Default
     private String role = "MEMBER"; // OWNER, ADMIN, MEMBER
+
+    @Column(length = 100)
+    private String nickname;
     
     @Column(name = "joined_at", nullable = false, updatable = false)
     private LocalDateTime joinedAt;
