@@ -9,6 +9,7 @@ import com.backend.messaging.model.ConversationMember;
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.MessageBlock;
 import com.backend.messaging.model.MessageBlockType;
+import com.backend.messaging.model.MessageType;
 import com.backend.messaging.model.User;
 import com.backend.messaging.util.NameSanitizer;
 
@@ -49,12 +50,23 @@ public final class ConversationMapper {
                 .map(MessageBlock::getText)
                 .findFirst()
                 .orElse(null);
-        if (text != null) {
-            return text;
-        }
-        boolean hasImage = message.getBlocks().stream()
-                .anyMatch(b -> b.getType() == MessageBlockType.IMAGE && b.getUrl() != null && !b.getUrl().isBlank());
-        return hasImage ? "[Hình ảnh]" : null;
+
+        MessageType type = message.getType() != null
+                ? message.getType()
+                : MessageType.resolveFromBlocks(message.getBlocks());
+
+        return switch (type) {
+            case GIF -> "[GIF]";
+            case TEXT_IMAGE -> text != null ? "[Hình ảnh] " + text : "[Hình ảnh]";
+            case IMAGE -> {
+                long imageCount = message.getBlocks().stream()
+                        .filter(b -> (b.getType() == MessageBlockType.IMAGE || b.getType() == MessageBlockType.GIF)
+                                && b.getUrl() != null && !b.getUrl().isBlank())
+                        .count();
+                yield imageCount > 1 ? "[" + imageCount + " hình ảnh]" : "[Hình ảnh]";
+            }
+            case TEXT -> text;
+        };
     }
 
     private static ConversationMemberDto toMemberDto(ConversationMember member) {

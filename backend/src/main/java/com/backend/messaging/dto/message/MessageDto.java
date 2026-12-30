@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.MessageBlock;
+import com.backend.messaging.model.MessageType;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -22,6 +23,7 @@ public class MessageDto {
     private String id;
     private Long conversationId;
     private Long senderId;
+    private MessageType type;
     private List<MessageBlock> blocks;
     private String replyTo;
     private Instant createdAt;
@@ -43,10 +45,14 @@ public class MessageDto {
             List<Long> seenByUserIds,
             Map<Long, LocalDateTime> seenAtByUserId
     ) {
+        MessageType resolvedType = message.getType() != null
+                ? message.getType()
+                : MessageType.resolveFromBlocks(message.getBlocks());
         return MessageDto.builder()
                 .id(message.getId())
                 .conversationId(message.getConversationId())
                 .senderId(message.getSenderId())
+                .type(resolvedType)
                 .blocks(message.getBlocks())
                 .replyTo(message.getReplyTo())
                 .createdAt(message.getCreatedAt())

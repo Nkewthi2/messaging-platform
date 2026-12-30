@@ -26,6 +26,7 @@ public class Message {
 
     private Long conversationId;
     private Long senderId;
+    private MessageType type;
     private List<MessageBlock> blocks;
     private String replyTo;
     private Instant createdAt;

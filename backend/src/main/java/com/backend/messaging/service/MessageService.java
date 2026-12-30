@@ -33,6 +33,7 @@ import com.backend.messaging.mapper.ConversationMapper;
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.MessageReceipt;
 import com.backend.messaging.model.MessageReceiptId;
+import com.backend.messaging.model.MessageType;
 import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
@@ -97,6 +98,7 @@ public class MessageService {
                 .id(request.getId())
                 .conversationId(conversationId)
                 .senderId(senderId)
+                .type(MessageType.resolveFromBlocks(request.getBlocks()))
                 .blocks(request.getBlocks())
                 .replyTo(request.getReplyTo())
                 .createdAt(Instant.now())

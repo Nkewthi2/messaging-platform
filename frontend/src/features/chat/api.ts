@@ -141,7 +141,8 @@ export const searchMessagesInConversationApi = async (
 
 export type SendMessageBlockPayload =
   | { type: "TEXT"; text: string }
-  | { type: "IMAGE"; url: string };
+  | { type: "IMAGE"; url: string }
+  | { type: "GIF"; url: string };
 
 export interface MediaUploadResponse {
   url: string;

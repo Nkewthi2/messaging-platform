@@ -67,6 +67,13 @@ export const searchGifs = async (
 
 export const sendMessage = async (request: SendMessage): Promise<Message> => {
   const blocks: SendMessageBlockPayload[] = [];
+  if (request.gifUrls && request.gifUrls.length > 0) {
+    for (const url of request.gifUrls) {
+      if (url) {
+        blocks.push({ type: "GIF", url });
+      }
+    }
+  }
   if (request.imageUrls && request.imageUrls.length > 0) {
     for (const url of request.imageUrls) {
       if (url) {

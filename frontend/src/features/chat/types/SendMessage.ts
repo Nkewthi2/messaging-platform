@@ -3,5 +3,6 @@ export interface SendMessage {
   senderId: number;
   text: string;
   imageUrls?: string[];
+  gifUrls?: string[];
   replyTo?: string | null;
 }

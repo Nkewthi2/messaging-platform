@@ -1,9 +1,11 @@
 import type { MessageBlockResponse } from "./MessageBlockReponse";
+import type { MessageType } from "./Message";
 
 export interface MessageResponse {
   id: string;
   senderId: number;
   conversationId: number;
+  type?: MessageType;
   createdAt: string;
   blocks: MessageBlockResponse[];
   replyTo?: string | null;
