@@ -38,6 +38,7 @@ import com.backend.messaging.model.MessageBlock;
 import com.backend.messaging.model.MessageBlockType;
 import com.backend.messaging.model.MessageReceipt;
 import com.backend.messaging.model.MessageReceiptId;
+import com.backend.messaging.model.MessageType;
 import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
@@ -315,5 +316,25 @@ class MessageServiceTest {
 
         assertThatThrownBy(() -> messageService.toggleReaction(10L, "m1", 99L, "👍"))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void resolveMessageType_classifiesTextImageTextImageAndGif() {
+        assertThat(MessageType.resolveFromBlocks(List.of(
+                MessageBlock.builder().type(MessageBlockType.TEXT).text("hello").build()
+        ))).isEqualTo(MessageType.TEXT);
+
+        assertThat(MessageType.resolveFromBlocks(List.of(
+                MessageBlock.builder().type(MessageBlockType.IMAGE).url("https://cdn.example/a.webp").build()
+        ))).isEqualTo(MessageType.IMAGE);
+
+        assertThat(MessageType.resolveFromBlocks(List.of(
+                MessageBlock.builder().type(MessageBlockType.IMAGE).url("https://cdn.example/a.webp").build(),
+                MessageBlock.builder().type(MessageBlockType.TEXT).text("caption").build()
+        ))).isEqualTo(MessageType.TEXT_IMAGE);
+
+        assertThat(MessageType.resolveFromBlocks(List.of(
+                MessageBlock.builder().type(MessageBlockType.GIF).url("https://media.giphy.com/x.gif").build()
+        ))).isEqualTo(MessageType.GIF);
     }
 }
