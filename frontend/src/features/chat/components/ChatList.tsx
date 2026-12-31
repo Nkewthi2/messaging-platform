@@ -260,6 +260,8 @@ export default function ChatList({
                 </div>
                 {displayedConversations.map((c) => {
                   const isSelected = selectedConversation?.id === c.id;
+                  const unreadCount = !isSelected ? (c.unreadCount ?? 0) : 0;
+                  const hasUnread = unreadCount > 0;
                   const timeLabel = formatShortTime(c.lastMessageAt);
                   const preview = c.lastMessageText
                     ? c.lastMessageText
@@ -281,7 +283,11 @@ export default function ChatList({
                       key={`name-${c.id}`}
                       onClick={() => onSelect?.(c)}
                       className={`p-3 rounded-md cursor-pointer transition-colors ${
-                        isSelected ? "bg-background-click" : "hover:bg-background"
+                        isSelected
+                          ? "bg-background-click"
+                          : hasUnread
+                          ? "bg-primary/5 hover:bg-primary/10"
+                          : "hover:bg-background"
                       }`}
                     >
                       <div className="flex items-center gap-3">
@@ -301,17 +307,45 @@ export default function ChatList({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="font-semibold text-text truncate">
+                            <div
+                              className={`${
+                                hasUnread ? "font-bold" : "font-semibold"
+                              } text-text truncate`}
+                            >
                               {c.name}
                             </div>
                             {timeLabel && (
-                              <span className="text-xs text-muted-text flex-none">
+                              <span
+                                className={`text-xs flex-none ${
+                                  hasUnread
+                                    ? "font-semibold text-primary"
+                                    : "text-muted-text"
+                                }`}
+                              >
                                 {timeLabel}
                               </span>
                             )}
                           </div>
-                          <div className="text-sm text-muted-text truncate">
-                            {preview}
+                          <div className="flex items-center justify-between gap-2 mt-0.5">
+                            <div
+                              className={`text-sm truncate flex-1 ${
+                                hasUnread
+                                  ? "font-semibold text-text"
+                                  : "text-muted-text"
+                              }`}
+                            >
+                              {preview}
+                            </div>
+                            {hasUnread && (
+                              <span
+                                aria-label={t("chat.unreadCount", {
+                                  count: String(unreadCount),
+                                })}
+                                className="flex-none min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-primary-text text-[11px] font-bold inline-flex items-center justify-center"
+                              >
+                                {unreadCount > 99 ? "99+" : unreadCount}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -407,6 +441,8 @@ export default function ChatList({
         ) : (
           displayedConversations.map((c) => {
             const isSelected = selectedConversation?.id === c.id;
+            const unreadCount = !isSelected ? (c.unreadCount ?? 0) : 0;
+            const hasUnread = unreadCount > 0;
             const timeLabel = formatShortTime(c.lastMessageAt);
             const typingList = typingByConversation[c.id] ?? [];
             const isTyping = typingList.length > 0;
@@ -432,6 +468,8 @@ export default function ChatList({
                 className={`p-3 rounded-md cursor-pointer transition-colors ${
                   isSelected
                     ? "bg-background-click"
+                    : hasUnread
+                    ? "bg-primary/5 hover:bg-primary/10"
                     : "hover:bg-background"
                 }`}
               >
@@ -453,30 +491,58 @@ export default function ChatList({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="font-semibold text-text truncate">
+                      <div
+                        className={`${
+                          hasUnread ? "font-bold" : "font-semibold"
+                        } text-text truncate`}
+                      >
                         {c.name}
                       </div>
                       {timeLabel && (
-                        <span className="text-xs text-muted-text flex-none">
+                        <span
+                          className={`text-xs flex-none ${
+                            hasUnread
+                              ? "font-semibold text-primary"
+                              : "text-muted-text"
+                          }`}
+                        >
                           {timeLabel}
                         </span>
                       )}
                     </div>
 
-                    {isTyping ? (
-                      <div
-                        aria-label="Đang nhập tin nhắn"
-                        className="flex items-center gap-1 h-5"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.2s]" />
-                        <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.1s]" />
-                        <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
-                      </div>
-                    ) : (
-                      <div className="text-sm text-muted-text truncate">
-                        {preview}
-                      </div>
-                    )}
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      {isTyping ? (
+                        <div
+                          aria-label="Đang nhập tin nhắn"
+                          className="flex items-center gap-1 h-5 flex-1"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.2s]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.1s]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
+                        </div>
+                      ) : (
+                        <div
+                          className={`text-sm truncate flex-1 ${
+                            hasUnread
+                              ? "font-semibold text-text"
+                              : "text-muted-text"
+                          }`}
+                        >
+                          {preview}
+                        </div>
+                      )}
+                      {hasUnread && (
+                        <span
+                          aria-label={t("chat.unreadCount", {
+                            count: String(unreadCount),
+                          })}
+                          className="flex-none min-w-[20px] h-5 px-1.5 rounded-full bg-primary text-primary-text text-[11px] font-bold inline-flex items-center justify-center"
+                        >
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

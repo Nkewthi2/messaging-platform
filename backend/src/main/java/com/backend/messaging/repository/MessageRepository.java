@@ -21,6 +21,17 @@ public interface MessageRepository extends MongoRepository<Message, String> {
             Pageable pageable
     );
 
+    long countByConversationIdAndSenderIdNotAndCreatedAtAfter(
+            Long conversationId,
+            Long senderId,
+            Instant after
+    );
+
+    long countByConversationIdAndSenderIdNot(
+            Long conversationId,
+            Long senderId
+    );
+
     @Query(value = "{ 'conversationId': { $in: ?0 }, 'blocks.text': { $regex: ?1, $options: 'i' } }", sort = "{ 'createdAt': -1 }")
     List<Message> searchByConversationIdsAndTextRegex(
             Collection<Long> conversationIds,

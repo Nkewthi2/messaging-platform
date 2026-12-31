@@ -1,9 +1,11 @@
 package com.backend.messaging.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -18,4 +20,12 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
 
     @Query("select cm.user.id from ConversationMember cm where cm.conversation.id = :conversationId")
     List<Long> findUserIdsByConversationId(@Param("conversationId") Long conversationId);
+
+    @Modifying
+    @Query("update ConversationMember cm set cm.lastReadAt = :lastReadAt where cm.conversation.id = :conversationId and cm.user.id = :userId")
+    int updateLastReadAt(
+            @Param("conversationId") Long conversationId,
+            @Param("userId") Long userId,
+            @Param("lastReadAt") Instant lastReadAt
+    );
 }

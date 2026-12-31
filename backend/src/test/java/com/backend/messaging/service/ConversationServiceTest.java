@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -263,6 +264,65 @@ class ConversationServiceTest {
         assertThat(list.get(0).getId()).isEqualTo(2L);
         assertThat(list.get(0).getLastMessageText()).isEqualTo("new");
         assertThat(list.get(1).getId()).isEqualTo(1L);
+    }
+
+    @Test
+    void getAll_computesUnreadCountBasedOnLastReadAtAndSender() {
+        Instant readTime = Instant.parse("2026-12-30T10:00:00Z");
+
+        Conversation unreadConv = Conversation.builder()
+                .id(1L).type("PRIVATE").lastMessageId("m1")
+                .createdAt(LocalDateTime.now().minusHours(2))
+                .members(Set.of(
+                        ConversationMember.builder().user(alice).lastReadAt(readTime).build(),
+                        ConversationMember.builder().user(bob).build()
+                ))
+                .build();
+        Conversation readConv = Conversation.builder()
+                .id(2L).type("PRIVATE").lastMessageId("m2")
+                .createdAt(LocalDateTime.now().minusHours(3))
+                .members(Set.of(
+                        ConversationMember.builder().user(alice).lastReadAt(readTime).build(),
+                        ConversationMember.builder().user(charlie).build()
+                ))
+                .build();
+        Conversation ownLastConv = Conversation.builder()
+                .id(3L).type("PRIVATE").lastMessageId("m3")
+                .createdAt(LocalDateTime.now().minusHours(4))
+                .members(Set.of(
+                        ConversationMember.builder().user(alice).lastReadAt(readTime.minusSeconds(60)).build(),
+                        ConversationMember.builder().user(bob).build()
+                ))
+                .build();
+
+        Message m1 = Message.builder().id("m1").conversationId(1L).senderId(2L)
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("unread").build()))
+                .createdAt(readTime.plusSeconds(30)).build();
+        Message m2 = Message.builder().id("m2").conversationId(2L).senderId(3L)
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("already read").build()))
+                .createdAt(readTime.minusSeconds(10)).build();
+        Message m3 = Message.builder().id("m3").conversationId(3L).senderId(1L)
+                .blocks(List.of(MessageBlock.builder().type(MessageBlockType.TEXT).text("from me").build()))
+                .createdAt(readTime.plusSeconds(60)).build();
+
+        when(conversationRepository.findDistinctByMembers_User_Id(1L))
+                .thenReturn(List.of(unreadConv, readConv, ownLastConv));
+        when(messageRepository.findAllById(List.of("m1", "m2", "m3")))
+                .thenReturn(List.of(m1, m2, m3));
+        when(messageRepository.countByConversationIdAndSenderIdNotAndCreatedAtAfter(1L, 1L, readTime))
+                .thenReturn(3L);
+
+        List<ConversationDto> list = conversationService.getAll();
+
+        ConversationDto dto1 = list.stream().filter(d -> d.getId().equals(1L)).findFirst().orElseThrow();
+        ConversationDto dto2 = list.stream().filter(d -> d.getId().equals(2L)).findFirst().orElseThrow();
+        ConversationDto dto3 = list.stream().filter(d -> d.getId().equals(3L)).findFirst().orElseThrow();
+
+        assertThat(dto1.getUnreadCount()).isEqualTo(3);
+        assertThat(dto1.getLastMessageSenderId()).isEqualTo(2L);
+        assertThat(dto2.getUnreadCount()).isZero();
+        assertThat(dto3.getUnreadCount()).isZero();
+        assertThat(dto3.getLastMessageSenderId()).isEqualTo(1L);
     }
 
     @Test

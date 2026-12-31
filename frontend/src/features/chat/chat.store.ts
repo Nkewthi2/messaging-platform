@@ -47,14 +47,21 @@ const pruneLru = (
 type ChatStore = {
   currentUserId: number | null;
   currentUserLoaded: boolean;
+  activeConversationId: number | null;
   conversations: Conversation[];
   conversationsLoaded: boolean;
   messagesByConversationId: Record<string, MessageCacheEntry>;
   presenceByUserId: PresenceMap;
 
   setCurrentUserId: (userId: number | null) => void;
+  setActiveConversationId: (conversationId: number | null) => void;
   setConversations: (list: Conversation[]) => void;
   upsertConversation: (incoming: Conversation) => void;
+  upsertConversationFromSocket: (
+    incoming: Conversation,
+    currentUserId?: number | null
+  ) => void;
+  clearUnreadCount: (conversationId: number) => void;
 
   setConversationMessages: (
     conversationId: string,
@@ -127,6 +134,7 @@ type ChatStore = {
 export const useChatStore = create<ChatStore>((set, get) => ({
   currentUserId: null,
   currentUserLoaded: false,
+  activeConversationId: null,
   conversations: [],
   conversationsLoaded: false,
   messagesByConversationId: {},
@@ -135,21 +143,99 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   setCurrentUserId: (userId) =>
     set({ currentUserId: userId, currentUserLoaded: true }),
 
+  setActiveConversationId: (conversationId) =>
+    set({ activeConversationId: conversationId }),
+
   setConversations: (list) =>
-    set({
-      conversations: sortConversations(list),
+    set((state) => ({
+      conversations: sortConversations(
+        list.map((c) =>
+          state.activeConversationId != null &&
+          Number(c.id) === Number(state.activeConversationId)
+            ? { ...c, unreadCount: 0 }
+            : c
+        )
+      ),
       conversationsLoaded: true,
-    }),
+    })),
 
   upsertConversation: (incoming) =>
     set((state) => {
-      const exists = state.conversations.some((c) => c.id === incoming.id);
-      const next = exists
-        ? state.conversations.map((c) => (c.id === incoming.id ? incoming : c))
-        : [incoming, ...state.conversations];
+      const existing = state.conversations.find((c) => c.id === incoming.id);
+      const isActive =
+        state.activeConversationId != null &&
+        Number(state.activeConversationId) === Number(incoming.id);
+      const preservedUnread =
+        isActive
+          ? 0
+          : existing &&
+            incoming.lastMessageId === existing.lastMessageId &&
+            incoming.unreadCount === 0
+          ? existing.unreadCount
+          : incoming.unreadCount;
+      const merged: Conversation = {
+        ...incoming,
+        unreadCount: preservedUnread,
+      };
+      const next = existing
+        ? state.conversations.map((c) => (c.id === incoming.id ? merged : c))
+        : [merged, ...state.conversations];
       return {
         conversations: sortConversations(next),
         conversationsLoaded: true,
+      };
+    }),
+
+  upsertConversationFromSocket: (incoming, currentUserId) =>
+    set((state) => {
+      const existing = state.conversations.find((c) => c.id === incoming.id);
+      const isActive =
+        state.activeConversationId != null &&
+        Number(state.activeConversationId) === Number(incoming.id);
+      const hasNewMessage =
+        Boolean(incoming.lastMessageId) &&
+        incoming.lastMessageId !== existing?.lastMessageId;
+      const isFromOther =
+        incoming.lastMessageSenderId != null &&
+        currentUserId != null &&
+        Number(incoming.lastMessageSenderId) !== Number(currentUserId);
+
+      let nextUnreadCount: number;
+      if (isActive) {
+        nextUnreadCount = 0;
+      } else if (hasNewMessage && isFromOther) {
+        nextUnreadCount = (existing?.unreadCount ?? 0) + 1;
+      } else if (hasNewMessage && !isFromOther) {
+        nextUnreadCount = 0;
+      } else {
+        nextUnreadCount = existing?.unreadCount ?? incoming.unreadCount ?? 0;
+      }
+
+      const merged: Conversation = {
+        ...incoming,
+        unreadCount: nextUnreadCount,
+      };
+      const next = existing
+        ? state.conversations.map((c) => (c.id === incoming.id ? merged : c))
+        : [merged, ...state.conversations];
+      return {
+        conversations: sortConversations(next),
+        conversationsLoaded: true,
+      };
+    }),
+
+  clearUnreadCount: (conversationId) =>
+    set((state) => {
+      const target = state.conversations.find(
+        (c) => Number(c.id) === Number(conversationId)
+      );
+      if (!target || target.unreadCount === 0) return state;
+      return {
+        conversations: state.conversations.map((c) =>
+          Number(c.id) === Number(conversationId)
+            ? { ...c, unreadCount: 0 }
+            : c
+        ),
       };
     }),
 
@@ -477,6 +563,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     set({
       currentUserId: null,
       currentUserLoaded: false,
+      activeConversationId: null,
       conversations: [],
       conversationsLoaded: false,
       messagesByConversationId: {},

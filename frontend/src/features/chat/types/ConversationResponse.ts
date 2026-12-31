@@ -11,8 +11,10 @@ export interface ConversationReponse {
   avatar?: string | null;
   quickEmoji?: string | null;
   lastMessageId: string | null;
+  lastMessageSenderId?: number | null;
   lastMessageText?: string | null;
   lastMessageAt?: string | null;
+  unreadCount?: number;
   createdAt: string;
   members: MemberReponse[];
 }

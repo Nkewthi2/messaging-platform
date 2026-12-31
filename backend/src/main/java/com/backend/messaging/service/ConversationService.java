@@ -208,9 +208,45 @@ public class ConversationService {
                         .collect(Collectors.toMap(Message::getId, Function.identity()));
 
         return conversations.stream()
-                .map(c -> ConversationMapper.toDto(c, lastMessageById.get(c.getLastMessageId())))
+                .map(c -> {
+                    Message lastMsg = lastMessageById.get(c.getLastMessageId());
+                    int unreadCount = computeUnreadCount(c, user.getId(), lastMsg);
+                    return ConversationMapper.toDto(c, lastMsg, unreadCount);
+                })
                 .sorted(Comparator.comparing(this::sortInstant).reversed())
                 .toList();
+    }
+
+    private int computeUnreadCount(Conversation conversation, Long currentUserId, Message lastMessage) {
+        if (lastMessage == null || currentUserId == null) {
+            return 0;
+        }
+        if (Objects.equals(lastMessage.getSenderId(), currentUserId)) {
+            return 0;
+        }
+
+        Instant lastReadAt = conversation.getMembers() == null
+                ? null
+                : conversation.getMembers().stream()
+                        .filter(m -> m.getUser() != null && Objects.equals(m.getUser().getId(), currentUserId))
+                        .map(ConversationMember::getLastReadAt)
+                        .findFirst()
+                        .orElse(null);
+
+        if (lastReadAt != null
+                && lastMessage.getCreatedAt() != null
+                && !lastMessage.getCreatedAt().isAfter(lastReadAt)) {
+            return 0;
+        }
+
+        long count = (lastReadAt == null)
+                ? messageRepository.countByConversationIdAndSenderIdNot(conversation.getId(), currentUserId)
+                : messageRepository.countByConversationIdAndSenderIdNotAndCreatedAtAfter(
+                        conversation.getId(),
+                        currentUserId,
+                        lastReadAt
+                );
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, count));
     }
 
     @Transactional

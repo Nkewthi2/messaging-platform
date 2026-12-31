@@ -20,8 +20,10 @@ public class ConversationDto {
     private String avatar;
     private String quickEmoji;
     private String lastMessageId;
+    private Long lastMessageSenderId;
     private String lastMessageText;
     private Instant lastMessageAt;
+    private int unreadCount;
     private LocalDateTime createdAt;
     private List<ConversationMemberDto> members;
 }

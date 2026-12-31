@@ -23,6 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
+import com.backend.messaging.dto.conversation.ConversationMemberDto;
 import com.backend.messaging.dto.message.MessageDto;
 import com.backend.messaging.dto.message.MessagePageDto;
 import com.backend.messaging.dto.message.MessageReactionEvent;
@@ -35,6 +36,9 @@ import com.backend.messaging.model.MessageReceipt;
 import com.backend.messaging.model.MessageReceiptId;
 import com.backend.messaging.model.MessageType;
 import com.backend.messaging.model.User;
+import com.backend.messaging.notification.NotificationDispatcher;
+import com.backend.messaging.notification.NotificationPayload;
+import com.backend.messaging.notification.NotificationType;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
 import com.backend.messaging.repository.MessageReceiptRepository;
@@ -65,6 +69,9 @@ public class MessageService {
 
     @Autowired(required = false)
     TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    NotificationDispatcher notificationDispatcher;
 
     public static final int MAX_MESSAGE_TEXT_LENGTH = 2000;
 
@@ -125,9 +132,75 @@ public class MessageService {
                     updateResult.conversationDto()
                 );
             }
+            dispatchNewMessageNotification(updateResult.conversationDto(), updateResult.memberUserIds(), saved);
         }
 
         return saved;
+    }
+
+    private void dispatchNewMessageNotification(
+            ConversationDto conversationDto,
+            List<Long> memberUserIds,
+            Message saved
+    ) {
+        if (notificationDispatcher == null || conversationDto == null || memberUserIds == null || saved == null) {
+            return;
+        }
+        List<Long> recipientIds = memberUserIds.stream()
+                .filter(id -> id != null && !Objects.equals(id, saved.getSenderId()))
+                .toList();
+        if (recipientIds.isEmpty()) {
+            return;
+        }
+
+        String senderName = conversationDto.getMembers() == null
+                ? "Ai đó"
+                : conversationDto.getMembers().stream()
+                        .filter(m -> m != null && Objects.equals(m.getUserId(), saved.getSenderId()))
+                        .map(this::resolveMemberDisplayName)
+                        .findFirst()
+                        .orElse("Ai đó");
+
+        String preview = conversationDto.getLastMessageText();
+        if (preview == null || preview.isBlank()) {
+            preview = "Đã gửi một tin nhắn mới";
+        }
+
+        boolean isGroup = "GROUP".equalsIgnoreCase(conversationDto.getType());
+        String convName = conversationDto.getName() != null ? conversationDto.getName().trim() : "";
+        String title = (isGroup && !convName.isEmpty()) ? convName : senderName;
+        String body = (isGroup && !convName.isEmpty()) ? (senderName + ": " + preview) : preview;
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("conversationId", conversationDto.getId());
+        if (saved.getId() != null) {
+            data.put("messageId", saved.getId());
+        }
+        data.put("senderId", saved.getSenderId());
+
+        NotificationPayload payload = NotificationPayload.builder()
+                .type(NotificationType.NEW_MESSAGE)
+                .title(title)
+                .body(body)
+                .tag("conversation-" + conversationDto.getId())
+                .url("/?conversationId=" + conversationDto.getId())
+                .data(data)
+                .build();
+
+        notificationDispatcher.dispatch(recipientIds, payload);
+    }
+
+    private String resolveMemberDisplayName(ConversationMemberDto member) {
+        if (member.getNickname() != null && !member.getNickname().isBlank()) {
+            return member.getNickname().trim();
+        }
+        if (member.getDisplayName() != null && !member.getDisplayName().isBlank()) {
+            return member.getDisplayName().trim();
+        }
+        if (member.getUsername() != null && !member.getUsername().isBlank()) {
+            return member.getUsername().trim();
+        }
+        return "Ai đó";
     }
 
     private ConversationUpdateResult updateConversationLastMessage(Long conversationId, Message saved) {
@@ -142,6 +215,9 @@ public class MessageService {
         if (updatedConversation == null) {
             return null;
         }
+
+        Instant senderReadAt = saved.getCreatedAt() != null ? saved.getCreatedAt() : Instant.now();
+        conversationMemberRepository.updateLastReadAt(conversationId, saved.getSenderId(), senderReadAt);
 
         List<Long> memberUserIds =
                 conversationMemberRepository.findUserIdsByConversationId(conversationId);
@@ -277,6 +353,15 @@ public class MessageService {
                 .filter(m -> m.getId() != null && !Objects.equals(m.getSenderId(), userId))
                 .toList();
 
+        Instant nowInstant = Instant.now();
+        Instant latestIncomingAt = incomingMessages.isEmpty()
+                ? null
+                : incomingMessages.get(incomingMessages.size() - 1).getCreatedAt();
+        Instant effectiveReadAt = (latestIncomingAt != null && latestIncomingAt.isAfter(nowInstant))
+                ? latestIncomingAt
+                : nowInstant;
+        conversationMemberRepository.updateLastReadAt(conversationId, userId, effectiveReadAt);
+
         if (incomingMessages.isEmpty()) {
             return null;
         }
@@ -333,6 +418,10 @@ public class MessageService {
 
         messagingTemplate.convertAndSend(
                 "/topic/conversations/" + conversationId + "/receipts",
+                event
+        );
+        messagingTemplate.convertAndSend(
+                "/topic/users/" + userId + "/read",
                 event
         );
         return event;

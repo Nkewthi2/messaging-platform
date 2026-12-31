@@ -1,5 +1,6 @@
 package com.backend.messaging.model;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
@@ -53,11 +54,17 @@ public class ConversationMember {
     
     @Column(name = "joined_at", nullable = false, updatable = false)
     private LocalDateTime joinedAt;
+
+    @Column(name = "last_read_at")
+    private Instant lastReadAt;
     
     @PrePersist
     protected void onCreate() {
         if (joinedAt == null) {
             joinedAt = LocalDateTime.now();
+        }
+        if (lastReadAt == null) {
+            lastReadAt = Instant.now();
         }
     }
 }

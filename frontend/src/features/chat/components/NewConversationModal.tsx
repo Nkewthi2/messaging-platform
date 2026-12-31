@@ -165,8 +165,10 @@ export default function NewConversationModal({
       name: displayName,
       avatar: isGroup ? null : selectedUsers[0].avatar,
       lastMessageId: null,
+      lastMessageSenderId: null,
       lastMessageText: null,
       lastMessageAt: null,
+      unreadCount: 0,
       createdAt: now,
       ownerId: currentUserId ?? 0,
       members: selectedUsers.map((u) => ({

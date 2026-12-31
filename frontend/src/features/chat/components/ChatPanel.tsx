@@ -15,6 +15,7 @@ import type { Message, MessageType } from "../types/Message";
 import UserAvatar from "../../../components/UserAvatar";
 import EmojiPicker from "./EmojiPicker";
 import GifPicker from "./GifPicker";
+import { playSendMessageSound } from "../utils/chatSound";
 
 type Props = {
   owner_id?: number;
@@ -844,6 +845,7 @@ export default function ChatPanel({
     };
 
     addOptimisticMessage(tempMessage);
+    playSendMessageSound();
     setReplyingTo(null);
     void dispatchMessage(
       tempId,
@@ -892,6 +894,7 @@ export default function ChatPanel({
     };
 
     addOptimisticMessage(tempMessage);
+    playSendMessageSound();
     setReplyingTo(null);
     void dispatchMessage(tempId, "", replyToId, null, null, [gifUrl]);
   };

@@ -1,6 +1,7 @@
 package com.backend.messaging.service;
 
 import java.util.Date;
+import java.util.UUID;
 
 import javax.crypto.SecretKey;
 
@@ -26,6 +27,7 @@ public class JwtService {
     //nen dung userDetails de thay cho user
     public String generateToken(User user){
         return Jwts.builder()
+            .id(UUID.randomUUID().toString())
             .subject(user.getUsername())
             .claim("authorities", user.getAuthorities()
                     .stream()

@@ -8,8 +8,10 @@ export interface Conversation {
   customAvatar?: string | null;
   quickEmoji?: string | null;
   lastMessageId: string | null;
+  lastMessageSenderId?: number | null;
   lastMessageText?: string | null;
   lastMessageAt?: string | null;
+  unreadCount: number;
   createdAt: string;
   ownerId: number;
   members: MemberReponse[];
