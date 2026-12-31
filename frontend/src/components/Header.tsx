@@ -6,8 +6,13 @@ import { useAuthStore } from "../features/auth/auth.store"
 import websocketService from "../features/chat/services/websocket.service"
 import { useNavigate } from "react-router-dom"
 import { api } from "../services/api/client"
-import { LogOut, MessageSquare, ShieldCheck, User as UserIcon } from "lucide-react"
+import { LogOut, Settings, ShieldCheck } from "lucide-react"
+import ConvoLogo from "./ConvoLogo"
 import UserAvatar from "./UserAvatar"
+import {
+  syncOrResubscribeOnLogin,
+  unsubscribeFromPush,
+} from "../features/notifications/push.service"
 
 type CurrentUser = {
   id: number
@@ -52,6 +57,7 @@ export default function Header() {
     }
 
     let mounted = true
+    void syncOrResubscribeOnLogin()
     api.get('/users/me')
       .then((resp) => {
         if (!mounted) return
@@ -111,6 +117,7 @@ export default function Header() {
   const handleLogout = async () => {
     setMenuOpen(false)
     try {
+      await unsubscribeFromPush({ manual: false })
       await logout()
     } catch (error) {
       console.log(error)
@@ -129,50 +136,55 @@ export default function Header() {
             <button
               type="button"
               onClick={() => navigate('/')}
-              aria-label={t('nav.chat')}
-              className="flex items-center gap-2 text-text font-semibold hover:text-primary transition-colors"
+              aria-label={t('app.title')}
+              className="flex items-center gap-2 hover:opacity-90 transition-opacity"
             >
-              <MessageSquare className="w-5 h-5 text-primary flex-none" />
-              <span className="hidden sm:inline truncate">{t('nav.chat')}</span>
+              <ConvoLogo size={30} />
             </button>
-          ) : null}
+          ) : (
+            <ConvoLogo size={30} />
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3">
-          <div className="select-wrapper">
-            <select
-              value={locale}
-              onChange={(e) => handleLocaleChange(e.target.value as Locale)}
-              className="px-2 py-1.5 pr-7 sm:p-2 sm:pr-8 rounded bg-surface text-text border border-border text-xs sm:text-sm"
-            >
-              <option value="vi" className="bg-surface text-text">Tiếng Việt</option>
-              <option value="en" className="bg-surface text-text">English</option>
-            </select>
-            <span className="arrow text-muted-text" aria-hidden>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-          </div>
+          {!token ? (
+            <>
+              <div className="select-wrapper">
+                <select
+                  value={locale}
+                  onChange={(e) => handleLocaleChange(e.target.value as Locale)}
+                  className="px-2 py-1.5 pr-7 sm:p-2 sm:pr-8 rounded bg-surface text-text border border-border text-xs sm:text-sm"
+                >
+                  <option value="vi" className="bg-surface text-text">Tiếng Việt</option>
+                  <option value="en" className="bg-surface text-text">English</option>
+                </select>
+                <span className="arrow text-muted-text" aria-hidden>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+              </div>
 
-          <div className="select-wrapper">
-            <select
-              value={theme}
-              onChange={(e) => handleThemeChange(e.target.value as ThemeName)}
-              className="px-2 py-1.5 pr-7 sm:p-2 sm:pr-8 rounded bg-surface text-text border border-border text-xs sm:text-sm"
-            >
-              {(['white','black'] as ThemeName[]).map((k) => (
-                <option key={k} value={k} className="bg-surface text-text">
-                  {t(`theme.${k}` as any)}
-                </option>
-              ))}
-            </select>
-            <span className="arrow text-muted-text" aria-hidden>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-          </div>
+              <div className="select-wrapper">
+                <select
+                  value={theme}
+                  onChange={(e) => handleThemeChange(e.target.value as ThemeName)}
+                  className="px-2 py-1.5 pr-7 sm:p-2 sm:pr-8 rounded bg-surface text-text border border-border text-xs sm:text-sm"
+                >
+                  {(['white','black'] as ThemeName[]).map((k) => (
+                    <option key={k} value={k} className="bg-surface text-text">
+                      {t(`theme.${k}` as any)}
+                    </option>
+                  ))}
+                </select>
+                <span className="arrow text-muted-text" aria-hidden>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+              </div>
+            </>
+          ) : null}
 
           {token ? (
             <div className="relative" ref={menuRef}>
@@ -223,8 +235,8 @@ export default function Header() {
                     }}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-text hover:bg-background transition-colors text-left"
                   >
-                    <UserIcon className="w-4 h-4 text-muted-text" />
-                    <span>{t('nav.profile')}</span>
+                    <Settings className="w-4 h-4 text-muted-text" />
+                    <span>{t('nav.settings')}</span>
                   </button>
 
                   {user?.role?.toUpperCase() === 'ADMIN' && (
