@@ -233,8 +233,10 @@ class MessageServiceTest {
         assertThat(event).isNotNull();
         assertThat(event.getMessageIds()).containsExactly("m1");
         assertThat(event.getUserId()).isEqualTo(2L);
+        verify(conversationMemberRepository).updateLastReadAt(eq(10L), eq(2L), any(Instant.class));
         verify(messageReceiptRepository).saveAll(any());
         verify(messagingTemplate).convertAndSend(eq("/topic/conversations/10/receipts"), eq(event));
+        verify(messagingTemplate).convertAndSend(eq("/topic/users/2/read"), eq(event));
     }
 
     @Test
