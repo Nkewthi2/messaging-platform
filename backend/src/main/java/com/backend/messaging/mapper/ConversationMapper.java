@@ -18,10 +18,14 @@ public final class ConversationMapper {
     }
 
     public static ConversationDto toDto(Conversation conversation) {
-        return toDto(conversation, null);
+        return toDto(conversation, null, 0);
     }
 
     public static ConversationDto toDto(Conversation conversation, Message lastMessage) {
+        return toDto(conversation, lastMessage, 0);
+    }
+
+    public static ConversationDto toDto(Conversation conversation, Message lastMessage, int unreadCount) {
         List<ConversationMemberDto> members = conversation.getMembers()
                 .stream()
                 .map(ConversationMapper::toMemberDto)
@@ -34,8 +38,10 @@ public final class ConversationMapper {
                 .avatar(conversation.getAvatar())
                 .quickEmoji(conversation.getQuickEmoji())
                 .lastMessageId(conversation.getLastMessageId())
+                .lastMessageSenderId(lastMessage != null ? lastMessage.getSenderId() : null)
                 .lastMessageText(extractPreviewText(lastMessage))
                 .lastMessageAt(lastMessage != null ? lastMessage.getCreatedAt() : null)
+                .unreadCount(Math.max(0, unreadCount))
                 .createdAt(conversation.getCreatedAt())
                 .members(members)
                 .build();
