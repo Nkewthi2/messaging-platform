@@ -1,5 +1,6 @@
 package com.backend.messaging.mapper;
 
+import java.util.Collections;
 import java.util.List;
 
 import com.backend.messaging.dto.conversation.ConversationDto;
@@ -18,14 +19,23 @@ public final class ConversationMapper {
     }
 
     public static ConversationDto toDto(Conversation conversation) {
-        return toDto(conversation, null, 0);
+        return toDto(conversation, null, 0, Collections.emptyList());
     }
 
     public static ConversationDto toDto(Conversation conversation, Message lastMessage) {
-        return toDto(conversation, lastMessage, 0);
+        return toDto(conversation, lastMessage, 0, Collections.emptyList());
     }
 
     public static ConversationDto toDto(Conversation conversation, Message lastMessage, int unreadCount) {
+        return toDto(conversation, lastMessage, unreadCount, Collections.emptyList());
+    }
+
+    public static ConversationDto toDto(
+            Conversation conversation,
+            Message lastMessage,
+            int unreadCount,
+            List<Long> lastMessageSeenByUserIds
+    ) {
         List<ConversationMemberDto> members = conversation.getMembers()
                 .stream()
                 .map(ConversationMapper::toMemberDto)
@@ -42,6 +52,7 @@ public final class ConversationMapper {
                 .lastMessageText(extractPreviewText(lastMessage))
                 .lastMessageAt(lastMessage != null ? lastMessage.getCreatedAt() : null)
                 .unreadCount(Math.max(0, unreadCount))
+                .lastMessageSeenByUserIds(lastMessageSeenByUserIds != null ? lastMessageSeenByUserIds : Collections.emptyList())
                 .createdAt(conversation.getCreatedAt())
                 .members(members)
                 .build();

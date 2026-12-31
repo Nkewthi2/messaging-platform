@@ -446,11 +446,51 @@ export default function ChatList({
             const timeLabel = formatShortTime(c.lastMessageAt);
             const typingList = typingByConversation[c.id] ?? [];
             const isTyping = typingList.length > 0;
-            const preview = c.lastMessageText
+            const isOwnLastMessage =
+              currentUserId != null &&
+              c.lastMessageSenderId != null &&
+              Number(c.lastMessageSenderId) === Number(currentUserId);
+            const basePreview = c.lastMessageText
               ? c.lastMessageText
               : c.lastMessageId
               ? `Message #${c.lastMessageId}`
               : t("chat.start");
+            const preview =
+              isOwnLastMessage && c.lastMessageId
+                ? `${t("chat.you")}: ${basePreview}`
+                : basePreview;
+
+            const seenReaders = isOwnLastMessage
+              ? Array.from(
+                  new Set(
+                    (c.lastMessageSeenByUserIds ?? [])
+                      .map((uid) => Number(uid))
+                      .filter(
+                        (uid) =>
+                          currentUserId == null || uid !== Number(currentUserId)
+                      )
+                  )
+                ).map((uid) => {
+                  const member = (c.members ?? []).find(
+                    (m) => Number(m.userId) === uid
+                  );
+                  return {
+                    userId: uid,
+                    name:
+                      member?.nickname ||
+                      member?.displayName ||
+                      member?.username ||
+                      `#${uid}`,
+                    avatar: member?.avatar ?? null,
+                  };
+                })
+              : [];
+            const seenTitle =
+              seenReaders.length > 0
+                ? t("chat.seenByNames", {
+                    names: seenReaders.map((r) => r.name).join(", "),
+                  })
+                : "";
 
             const otherMembers = (c.members ?? []).filter(
               (m) =>
@@ -532,7 +572,7 @@ export default function ChatList({
                           {preview}
                         </div>
                       )}
-                      {hasUnread && (
+                      {hasUnread ? (
                         <span
                           aria-label={t("chat.unreadCount", {
                             count: String(unreadCount),
@@ -541,7 +581,35 @@ export default function ChatList({
                         >
                           {unreadCount > 99 ? "99+" : unreadCount}
                         </span>
-                      )}
+                      ) : !isTyping &&
+                        isOwnLastMessage &&
+                        c.lastMessageId &&
+                        seenReaders.length > 0 ? (
+                        <div
+                          title={seenTitle}
+                          aria-label={seenTitle}
+                          className="flex items-center flex-none -space-x-1"
+                        >
+                          {seenReaders.slice(0, 3).map((reader) => (
+                            <span
+                              key={reader.userId}
+                              className="rounded-full ring-1 ring-surface"
+                            >
+                              <UserAvatar
+                                src={reader.avatar}
+                                name={reader.name}
+                                sizeClassName="w-4 h-4"
+                                textClassName="text-[8px]"
+                              />
+                            </span>
+                          ))}
+                          {seenReaders.length > 3 && (
+                            <span className="pl-1.5 text-[10px] font-medium text-muted-text">
+                              +{seenReaders.length - 3}
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>

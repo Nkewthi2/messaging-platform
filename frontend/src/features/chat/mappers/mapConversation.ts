@@ -39,6 +39,7 @@ export const mapConversation = (
     lastMessageText: conversation.lastMessageText ?? null,
     lastMessageAt: conversation.lastMessageAt ?? null,
     unreadCount: Math.max(0, conversation.unreadCount ?? 0),
+    lastMessageSeenByUserIds: conversation.lastMessageSeenByUserIds ?? [],
     createdAt: conversation.createdAt,
     ownerId: members.find((member) => member.role === "OWNER")?.userId ?? 0,
     members,

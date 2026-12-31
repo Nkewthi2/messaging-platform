@@ -34,9 +34,11 @@ import com.backend.messaging.model.ConversationMember;
 import com.backend.messaging.model.ConversationMemberId;
 import com.backend.messaging.model.Message;
 import com.backend.messaging.model.MessageBlock;
+import com.backend.messaging.model.MessageReceipt;
 import com.backend.messaging.model.User;
 import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.ConversationRepository;
+import com.backend.messaging.repository.MessageReceiptRepository;
 import com.backend.messaging.repository.MessageRepository;
 import com.backend.messaging.repository.UserRepository;
 import com.backend.messaging.util.NameSanitizer;
@@ -56,6 +58,9 @@ public class ConversationService {
 
     @Autowired
     MessageRepository messageRepository;
+
+    @Autowired(required = false)
+    MessageReceiptRepository messageReceiptRepository;
 
     @Autowired
     SimpMessagingTemplate messagingTemplate;
@@ -207,11 +212,26 @@ public class ConversationService {
                 : messageRepository.findAllById(lastMessageIds).stream()
                         .collect(Collectors.toMap(Message::getId, Function.identity()));
 
+        Map<String, List<Long>> seenByMessageId = (lastMessageIds.isEmpty() || messageReceiptRepository == null)
+                ? Collections.emptyMap()
+                : messageReceiptRepository.findById_MessageIdIn(lastMessageIds).stream()
+                        .filter(r -> r.getReadAt() != null && r.getId() != null)
+                        .collect(Collectors.groupingBy(
+                                r -> r.getId().getMessageId(),
+                                Collectors.mapping(r -> r.getId().getUserId(), Collectors.toList())
+                        ));
+
         return conversations.stream()
                 .map(c -> {
                     Message lastMsg = lastMessageById.get(c.getLastMessageId());
                     int unreadCount = computeUnreadCount(c, user.getId(), lastMsg);
-                    return ConversationMapper.toDto(c, lastMsg, unreadCount);
+                    List<Long> seenReaders = (lastMsg == null || lastMsg.getId() == null)
+                            ? Collections.emptyList()
+                            : seenByMessageId.getOrDefault(lastMsg.getId(), Collections.emptyList()).stream()
+                                    .filter(readerId -> !Objects.equals(readerId, lastMsg.getSenderId()))
+                                    .distinct()
+                                    .toList();
+                    return ConversationMapper.toDto(c, lastMsg, unreadCount, seenReaders);
                 })
                 .sorted(Comparator.comparing(this::sortInstant).reversed())
                 .toList();

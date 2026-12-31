@@ -101,9 +101,25 @@ export const useConversation = (
 
     const unsubscribeRead = websocketService.subscribe(
       `/topic/users/${currentUserId}/read`,
-      (event: { conversationId?: number }) => {
-        if (event?.conversationId != null) {
+      (event: {
+        conversationId?: number;
+        userId?: number;
+        messageIds?: string[];
+      }) => {
+        if (event?.conversationId == null) return;
+        if (
+          event.userId == null ||
+          Number(event.userId) === Number(currentUserId)
+        ) {
           useChatStore.getState().clearUnreadCount(event.conversationId);
+        } else if (event.messageIds?.length) {
+          useChatStore
+            .getState()
+            .applyConversationReadReceipt(
+              event.conversationId,
+              event.userId,
+              event.messageIds
+            );
         }
       }
     );

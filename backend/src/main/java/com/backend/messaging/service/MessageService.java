@@ -420,10 +420,24 @@ public class MessageService {
                 "/topic/conversations/" + conversationId + "/receipts",
                 event
         );
-        messagingTemplate.convertAndSend(
-                "/topic/users/" + userId + "/read",
-                event
-        );
+
+        List<Long> memberUserIds =
+                conversationMemberRepository.findUserIdsByConversationId(conversationId);
+        if (memberUserIds != null && !memberUserIds.isEmpty()) {
+            for (Long memberUserId : memberUserIds) {
+                if (memberUserId != null) {
+                    messagingTemplate.convertAndSend(
+                            "/topic/users/" + memberUserId + "/read",
+                            event
+                    );
+                }
+            }
+        } else {
+            messagingTemplate.convertAndSend(
+                    "/topic/users/" + userId + "/read",
+                    event
+            );
+        }
         return event;
     }
 

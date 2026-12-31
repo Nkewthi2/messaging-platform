@@ -169,6 +169,7 @@ export default function NewConversationModal({
       lastMessageText: null,
       lastMessageAt: null,
       unreadCount: 0,
+      lastMessageSeenByUserIds: [],
       createdAt: now,
       ownerId: currentUserId ?? 0,
       members: selectedUsers.map((u) => ({

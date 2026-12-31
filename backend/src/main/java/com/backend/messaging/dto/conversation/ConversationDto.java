@@ -24,6 +24,7 @@ public class ConversationDto {
     private String lastMessageText;
     private Instant lastMessageAt;
     private int unreadCount;
+    private List<Long> lastMessageSeenByUserIds;
     private LocalDateTime createdAt;
     private List<ConversationMemberDto> members;
 }
