@@ -5,15 +5,22 @@ import { useChatStore, type PresenceMap } from "../chat.store";
 
 export type { PresenceMap };
 
+const MAX_PRESENCE_BATCH_SIZE = 100;
 const inFlightPresenceIds = new Set<number>();
 let presenceSubscriberCount = 0;
+let subscribedUserId: number | null = null;
 let unsubscribePresenceTopic: (() => void) | null = null;
 
-const retainPresenceSubscription = () => {
+const retainPresenceSubscription = (currentUserId: number | null) => {
+  if (currentUserId == null) {
+    return () => {};
+  }
+
   presenceSubscriberCount += 1;
-  if (presenceSubscriberCount === 1) {
+  if (subscribedUserId !== currentUserId) {
+    unsubscribePresenceTopic?.();
     unsubscribePresenceTopic = websocketService.subscribe(
-      "/topic/presence",
+      `/topic/users/${currentUserId}/presence`,
       (event: UserPresence) => {
         if (!event || event.userId == null) return;
         useChatStore
@@ -25,18 +32,22 @@ const retainPresenceSubscription = () => {
           );
       }
     );
+    subscribedUserId = currentUserId;
   }
+
   return () => {
     presenceSubscriberCount = Math.max(0, presenceSubscriberCount - 1);
     if (presenceSubscriberCount === 0 && unsubscribePresenceTopic) {
       unsubscribePresenceTopic();
       unsubscribePresenceTopic = null;
+      subscribedUserId = null;
     }
   };
 };
 
 export const usePresence = (userIds: number[]) => {
   const presenceByUserId = useChatStore((s) => s.presenceByUserId);
+  const currentUserId = useChatStore((s) => s.currentUserId);
 
   const idsKey = useMemo(() => {
     const unique = Array.from(
@@ -55,27 +66,30 @@ export const usePresence = (userIds: number[]) => {
 
     if (missingIds.length === 0) return;
 
-    for (const id of missingIds) {
-      inFlightPresenceIds.add(id);
-    }
+    for (let i = 0; i < missingIds.length; i += MAX_PRESENCE_BATCH_SIZE) {
+      const batch = missingIds.slice(i, i + MAX_PRESENCE_BATCH_SIZE);
+      for (const id of batch) {
+        inFlightPresenceIds.add(id);
+      }
 
-    getUsersPresenceApi(missingIds)
-      .then((list) => {
-        useChatStore.getState().mergePresence(list);
-      })
-      .catch((err) => {
-        console.error("Failed to fetch presence:", err);
-      })
-      .finally(() => {
-        for (const id of missingIds) {
-          inFlightPresenceIds.delete(id);
-        }
-      });
+      getUsersPresenceApi(batch)
+        .then((list) => {
+          useChatStore.getState().mergePresence(list);
+        })
+        .catch((err) => {
+          console.error("Failed to fetch presence:", err);
+        })
+        .finally(() => {
+          for (const id of batch) {
+            inFlightPresenceIds.delete(id);
+          }
+        });
+    }
   }, [idsKey]);
 
   useEffect(() => {
-    return retainPresenceSubscription();
-  }, []);
+    return retainPresenceSubscription(currentUserId);
+  }, [currentUserId]);
 
   return presenceByUserId;
 };

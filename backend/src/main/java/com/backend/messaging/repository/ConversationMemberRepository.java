@@ -1,6 +1,7 @@
 package com.backend.messaging.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,4 +29,23 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
             @Param("userId") Long userId,
             @Param("lastReadAt") Instant lastReadAt
     );
+
+    @Query("""
+            select distinct cm2.user.id
+            from ConversationMember cm1
+            join ConversationMember cm2 on cm1.conversation.id = cm2.conversation.id
+            where cm1.user.id = :currentUserId and cm2.user.id in :requestedIds
+            """)
+    List<Long> findSharedPeerUserIds(
+            @Param("currentUserId") Long currentUserId,
+            @Param("requestedIds") Collection<Long> requestedIds
+    );
+
+    @Query("""
+            select distinct cm2.user.id
+            from ConversationMember cm1
+            join ConversationMember cm2 on cm1.conversation.id = cm2.conversation.id
+            where cm1.user.id = :userId and cm2.user.id <> :userId
+            """)
+    List<Long> findAllPeerUserIds(@Param("userId") Long userId);
 }
