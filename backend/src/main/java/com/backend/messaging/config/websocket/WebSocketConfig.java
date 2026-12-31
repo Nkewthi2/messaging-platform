@@ -38,6 +38,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private static final String USER_CONVERSATIONS_SUFFIX = "/conversations";
     private static final String USER_TYPING_SUFFIX = "/typing";
     private static final String USER_READ_SUFFIX = "/read";
+    private static final String USER_PRESENCE_SUFFIX = "/presence";
 
     private final JwtService jwtService;
     private final TokenBlacklistService tokenBlacklistService;
@@ -123,7 +124,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                             && destination.startsWith(USER_TOPIC_PREFIX)
                             && (destination.endsWith(USER_CONVERSATIONS_SUFFIX)
                                     || destination.endsWith(USER_TYPING_SUFFIX)
-                                    || destination.endsWith(USER_READ_SUFFIX))) {
+                                    || destination.endsWith(USER_READ_SUFFIX)
+                                    || destination.endsWith(USER_PRESENCE_SUFFIX))) {
                         if (!(accessor.getUser() instanceof UsernamePasswordAuthenticationToken auth)
                                 || !(auth.getPrincipal() instanceof User user)) {
                             throw new AccessDeniedException("Unauthenticated WebSocket subscription");
@@ -132,7 +134,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                                 ? USER_TYPING_SUFFIX
                                 : destination.endsWith(USER_READ_SUFFIX)
                                         ? USER_READ_SUFFIX
-                                        : USER_CONVERSATIONS_SUFFIX;
+                                        : destination.endsWith(USER_PRESENCE_SUFFIX)
+                                                ? USER_PRESENCE_SUFFIX
+                                                : USER_CONVERSATIONS_SUFFIX;
                         String idPart = destination.substring(
                                 USER_TOPIC_PREFIX.length(),
                                 destination.length() - suffix.length()

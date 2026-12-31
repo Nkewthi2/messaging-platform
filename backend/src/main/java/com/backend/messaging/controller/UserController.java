@@ -3,6 +3,7 @@ package com.backend.messaging.controller;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -14,6 +15,7 @@ import com.backend.messaging.dto.users.PresenceEvent;
 import com.backend.messaging.dto.users.UpdateProfileRequest;
 import com.backend.messaging.dto.users.UserInfo;
 import com.backend.messaging.dto.users.UserPageDto;
+import com.backend.messaging.model.User;
 import com.backend.messaging.service.PresenceService;
 import com.backend.messaging.service.UserService;
 
@@ -47,8 +49,9 @@ public class UserController {
 
     @GetMapping("/presence")
     public List<PresenceEvent> getPresence(
+            @AuthenticationPrincipal User user,
             @RequestParam(name = "ids", required = false) List<Long> ids
     ) {
-        return presenceService.getPresence(ids);
+        return presenceService.getPresence(user != null ? user.getId() : null, ids);
     }
 }

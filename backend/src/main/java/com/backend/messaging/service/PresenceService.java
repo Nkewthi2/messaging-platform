@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 
 import com.backend.messaging.dto.users.PresenceEvent;
 import com.backend.messaging.model.User;
+import com.backend.messaging.repository.ConversationMemberRepository;
 import com.backend.messaging.repository.UserRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -35,10 +36,12 @@ public class PresenceService {
     private static final String LAST_SEEN_PREFIX = "presence:last_seen:";
     private static final Duration SESSION_TTL = Duration.ofHours(2);
     private static final Duration LAST_SEEN_TTL = Duration.ofDays(30);
+    public static final int MAX_PRESENCE_IDS = 100;
 
     private final StringRedisTemplate redisTemplate;
     private final SimpMessagingTemplate messagingTemplate;
     private final UserRepository userRepository;
+    private final ConversationMemberRepository conversationMemberRepository;
 
     private final Map<String, Long> sessionToUser = new ConcurrentHashMap<>();
     private final Map<Long, Set<String>> fallbackSessions = new ConcurrentHashMap<>();
@@ -120,12 +123,35 @@ public class PresenceService {
         }
     }
 
-    public List<PresenceEvent> getPresence(List<Long> userIds) {
-        if (userIds == null || userIds.isEmpty()) {
+    public List<PresenceEvent> getPresence(Long requesterUserId, List<Long> userIds) {
+        if (requesterUserId == null || userIds == null || userIds.isEmpty()) {
             return Collections.emptyList();
         }
 
-        List<Long> uniqueIds = userIds.stream().distinct().toList();
+        List<Long> requestedIds = userIds.stream()
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .limit(MAX_PRESENCE_IDS)
+                .toList();
+
+        if (requestedIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Set<Long> allowedIds = new HashSet<>(
+                conversationMemberRepository.findSharedPeerUserIds(requesterUserId, requestedIds)
+        );
+        if (requestedIds.contains(requesterUserId)) {
+            allowedIds.add(requesterUserId);
+        }
+
+        List<Long> uniqueIds = requestedIds.stream()
+                .filter(allowedIds::contains)
+                .toList();
+
+        if (uniqueIds.isEmpty()) {
+            return Collections.emptyList();
+        }
         Set<Long> onlineSet = new HashSet<>();
         Map<Long, Instant> lastSeenMap = new HashMap<>();
 
@@ -210,6 +236,17 @@ public class PresenceService {
     }
 
     private void broadcastPresence(PresenceEvent event) {
-        messagingTemplate.convertAndSend("/topic/presence", event);
+        if (event == null || event.getUserId() == null) {
+            return;
+        }
+        List<Long> peerIds = conversationMemberRepository.findAllPeerUserIds(event.getUserId());
+        if (peerIds == null || peerIds.isEmpty()) {
+            return;
+        }
+        for (Long peerId : peerIds) {
+            if (peerId != null && !peerId.equals(event.getUserId())) {
+                messagingTemplate.convertAndSend("/topic/users/" + peerId + "/presence", event);
+            }
+        }
     }
 }

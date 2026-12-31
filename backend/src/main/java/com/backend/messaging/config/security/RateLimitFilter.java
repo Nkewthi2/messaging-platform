@@ -40,6 +40,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Value("${app.ratelimit.search-per-minute:30}")
     private long searchPerMinute;
 
+    @Value("${app.ratelimit.presence-per-minute:60}")
+    private long presencePerMinute;
+
     private record Rule(String bucket, long limit, long windowSeconds, boolean useUserId) {}
 
     @Override
@@ -88,7 +91,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private Rule matchRule(String method, String uri) {
         if (uri == null || method == null) {
-            return null;
+            if (HttpMethod.GET.matches(method) && "/api/users/presence".equals(uri)) {
+            return new Rule("presence", presencePerMinute, 60, true);
+        }
+
+        return null;
         }
 
         if (HttpMethod.POST.matches(method)
@@ -107,6 +114,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         || "/api/users/search".equals(uri)
                         || (uri.startsWith("/api/conversations/") && uri.endsWith("/messages/search")))) {
             return new Rule("search", searchPerMinute, 60, true);
+        }
+
+        if (HttpMethod.GET.matches(method) && "/api/users/presence".equals(uri)) {
+            return new Rule("presence", presencePerMinute, 60, true);
         }
 
         return null;
