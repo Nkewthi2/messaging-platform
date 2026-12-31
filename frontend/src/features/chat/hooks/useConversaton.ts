@@ -93,7 +93,18 @@ export const useConversation = (
       `/topic/users/${currentUserId}/conversations`,
       (payload: ConversationReponse) => {
         const mapped = mapConversation(payload, currentUserId);
-        upsertConversation(mapped);
+        useChatStore
+          .getState()
+          .upsertConversationFromSocket(mapped, currentUserId);
+      }
+    );
+
+    const unsubscribeRead = websocketService.subscribe(
+      `/topic/users/${currentUserId}/read`,
+      (event: { conversationId?: number }) => {
+        if (event?.conversationId != null) {
+          useChatStore.getState().clearUnreadCount(event.conversationId);
+        }
       }
     );
 
@@ -158,11 +169,12 @@ export const useConversation = (
 
     return () => {
       unsubscribeConversations?.();
+      unsubscribeRead?.();
       unsubscribeTyping?.();
       typingTimersRef.current.forEach((timer) => clearTimeout(timer));
       typingTimersRef.current.clear();
     };
-  }, [currentUserId, upsertConversation]);
+  }, [currentUserId]);
 
   return {
     conversations,
