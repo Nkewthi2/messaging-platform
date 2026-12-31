@@ -1809,7 +1809,7 @@ export default function ChatPanel({
                                     : ""
                                 } ${
                                   m.images!.length === 1
-                                    ? "w-fit max-w-[260px] sm:max-w-[300px]"
+                                    ? "w-fit max-w-[min(100%,260px)] sm:max-w-[min(100%,300px)]"
                                     : "w-[260px] sm:w-[300px] max-w-full"
                                 } ${
                                   isOwner
@@ -1901,7 +1901,7 @@ export default function ChatPanel({
                               <div
                                 className={
                                   m.images!.length === 1
-                                    ? "flex flex-col"
+                                    ? "flex flex-col max-w-full"
                                     : isCardWithText
                                     ? "grid grid-cols-2 gap-[2px] w-full"
                                     : "grid grid-cols-2 gap-1 w-[260px] sm:w-[300px] max-w-full"
@@ -1913,7 +1913,7 @@ export default function ChatPanel({
                                   return (
                                     <div
                                       key={`${m.id}-img-${imgIdx}`}
-                                      className={`relative ${
+                                      className={`relative max-w-full ${
                                         isWideThreeLead ? "col-span-2" : ""
                                       }`}
                                     >
@@ -1934,8 +1934,8 @@ export default function ChatPanel({
                                         className={
                                           m.images!.length === 1
                                             ? isCardWithText
-                                              ? "w-full min-w-[180px] max-w-[260px] sm:max-w-[300px] max-h-[320px] object-cover cursor-zoom-in block"
-                                              : "max-w-[240px] sm:max-w-[300px] max-h-[300px] w-auto h-auto object-cover rounded-xl cursor-zoom-in block"
+                                              ? "max-w-full w-auto h-auto max-h-[320px] object-contain cursor-zoom-in block mx-auto"
+                                              : "max-w-[min(100%,260px)] sm:max-w-[min(100%,300px)] max-h-[300px] w-auto h-auto object-contain rounded-xl cursor-zoom-in block"
                                             : isCardWithText
                                             ? `w-full ${
                                                 isWideThreeLead
