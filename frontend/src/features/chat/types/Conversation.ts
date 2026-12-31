@@ -12,6 +12,7 @@ export interface Conversation {
   lastMessageText?: string | null;
   lastMessageAt?: string | null;
   unreadCount: number;
+  lastMessageSeenByUserIds?: number[];
   createdAt: string;
   ownerId: number;
   members: MemberReponse[];

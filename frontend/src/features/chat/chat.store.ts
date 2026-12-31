@@ -62,6 +62,11 @@ type ChatStore = {
     currentUserId?: number | null
   ) => void;
   clearUnreadCount: (conversationId: number) => void;
+  applyConversationReadReceipt: (
+    conversationId: number,
+    readerUserId: number,
+    messageIds: string[]
+  ) => void;
 
   setConversationMessages: (
     conversationId: string,
@@ -176,6 +181,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const merged: Conversation = {
         ...incoming,
         unreadCount: preservedUnread,
+        lastMessageSeenByUserIds:
+          existing &&
+          incoming.lastMessageId === existing.lastMessageId &&
+          (incoming.lastMessageSeenByUserIds?.length ?? 0) === 0
+            ? existing.lastMessageSeenByUserIds ?? []
+            : incoming.lastMessageSeenByUserIds ?? [],
       };
       const next = existing
         ? state.conversations.map((c) => (c.id === incoming.id ? merged : c))
@@ -214,6 +225,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const merged: Conversation = {
         ...incoming,
         unreadCount: nextUnreadCount,
+        lastMessageSeenByUserIds: hasNewMessage
+          ? []
+          : existing?.lastMessageSeenByUserIds ??
+            incoming.lastMessageSeenByUserIds ??
+            [],
       };
       const next = existing
         ? state.conversations.map((c) => (c.id === incoming.id ? merged : c))
@@ -234,6 +250,36 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         conversations: state.conversations.map((c) =>
           Number(c.id) === Number(conversationId)
             ? { ...c, unreadCount: 0 }
+            : c
+        ),
+      };
+    }),
+
+  applyConversationReadReceipt: (conversationId, readerUserId, messageIds) =>
+    set((state) => {
+      if (!messageIds || messageIds.length === 0) return state;
+      const target = state.conversations.find(
+        (c) => Number(c.id) === Number(conversationId)
+      );
+      if (!target || !target.lastMessageId) return state;
+      if (!messageIds.includes(target.lastMessageId)) return state;
+      if (
+        target.lastMessageSenderId != null &&
+        Number(target.lastMessageSenderId) === Number(readerUserId)
+      ) {
+        return state;
+      }
+      const existingReaders = target.lastMessageSeenByUserIds ?? [];
+      if (existingReaders.some((id) => Number(id) === Number(readerUserId))) {
+        return state;
+      }
+      return {
+        conversations: state.conversations.map((c) =>
+          Number(c.id) === Number(conversationId)
+            ? {
+                ...c,
+                lastMessageSeenByUserIds: [...existingReaders, readerUserId],
+              }
             : c
         ),
       };
